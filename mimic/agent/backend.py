@@ -59,7 +59,15 @@ class OpenAIBackend:
         trace, t0, tin, tout = [], time.time(), 0, 0
         extra = {} if self.temperature is None else {"temperature": self.temperature}
         for _ in range(self.max_steps):
-            r = self.client.chat.completions.create(model=self.model, messages=msgs, tools=tools, **extra)
+            try:
+                r = self.client.chat.completions.create(model=self.model, messages=msgs, tools=tools, **extra)
+            except Exception as e:      # keep the trace; the pipeline defers episodes with an error
+                size = len(json.dumps(msgs, default=str)) + len(json.dumps(tools))
+                body = getattr(getattr(e, "response", None), "text", "") or ""
+                return Episode(None, {}, trace=trace, input_tokens=tin, output_tokens=tout,
+                               seconds=time.time() - t0,
+                               error=f"server error after {len(trace)} tool calls, request {size:,} chars: "
+                                     f"{type(e).__name__}: {e} {body[:300]}".strip())
             if r.usage:
                 tin += r.usage.prompt_tokens; tout += r.usage.completion_tokens
             m = r.choices[0].message
