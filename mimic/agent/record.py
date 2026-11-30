@@ -25,6 +25,15 @@ STATIN_GIVEN_HOURS = 48       # or a dose given within this many hours of discha
 
 _statin_re = re.compile(C.STATIN_REGEX)
 _bp_re = re.compile(C.ANTIHYPERTENSIVE_REGEX)
+DRUG_CLASSES = {"statin": C.STATIN_REGEX, "antihypertensive": C.ANTIHYPERTENSIVE_REGEX}
+
+
+def _class_regex(drug_class):
+    if drug_class is None:
+        return None
+    if drug_class not in DRUG_CLASSES:
+        raise ValueError(f"unknown drug_class {drug_class!r}; use one of {sorted(DRUG_CLASSES)}")
+    return DRUG_CLASSES[drug_class]
 
 
 def _iso(x):
@@ -118,21 +127,24 @@ class MimicRecord:
         return [{"date": _iso(r["chartdate"]), "icd_code": r["icd_code"], "icd_version": r["icd_version"],
                  "title": r["long_title"], "hadm_id": r["hadm_id"]} for r in rows]
 
-    def medication_orders(self, keyword: str | None = None, all_admissions: bool = False) -> list[dict]:
-        """Prescription orders grouped by drug and admission."""
+    def medication_orders(self, keyword: str | None = None, all_admissions: bool = False,
+                          drug_class: str | None = None) -> list[dict]:
+        """Prescription orders grouped by drug and admission; drug_class matches every drug name in that class."""
         where = (f"p.hadm_id IN ({self._visible_admissions_sql()})" if all_admissions else "p.hadm_id = ?")
         params = [self.subject_id, self.index_admit] if all_admissions else [self.index_hadm_id]
         sql = f"""SELECT p.hadm_id, p.drug, min(p.starttime) AS first_start, max(p.stoptime) AS last_stop,
-                         count(*) AS n_orders, string_agg(DISTINCT p.prod_strength, '; ') AS strengths
+                         count(*) AS n_orders, string_agg(DISTINCT p.prod_strength, '; ' ORDER BY p.prod_strength) AS strengths
                   FROM prescriptions p WHERE {where} AND p.drug_type = 'MAIN'"""
         if keyword:
             sql += " AND p.drug ILIKE ?"; params.append(f"%{keyword}%")
-        sql += " GROUP BY ALL ORDER BY first_start DESC"
+        if drug_class:
+            sql += " AND regexp_matches(lower(p.drug), ?)"; params.append(_class_regex(drug_class))
+        sql += " GROUP BY ALL ORDER BY first_start DESC, p.drug, p.hadm_id"
         out = []
         for r in self._q(sql, params):
             row = {"hadm_id": r["hadm_id"], "drug": r["drug"],
                    "first_start": _iso(r["first_start"]), "last_stop": _iso(r["last_stop"])}
-            if keyword:                                 # strengths only on targeted queries
+            if keyword or drug_class:                   # strengths only on targeted queries
                 row["strengths"] = r["strengths"]
             if r["hadm_id"] == self.index_hadm_id:
                 row["last_stop_hours_before_discharge"] = self._hours_before_discharge(r["last_stop"])
@@ -145,12 +157,14 @@ class MimicRecord:
                        [self.index_hadm_id])
         return [r for r in rows if _statin_re.search((r["drug"] or "").lower())]
 
-    def administrations(self, keyword: str | None = None) -> list[dict]:
+    def administrations(self, keyword: str | None = None, drug_class: str | None = None) -> list[dict]:
         """eMAR events on the index admission (what nurses actually gave)."""
         sql = "SELECT charttime, medication, event_txt FROM emar WHERE hadm_id = ?"
         params = [self.index_hadm_id]
         if keyword:
             sql += " AND medication ILIKE ?"; params.append(f"%{keyword}%")
+        if drug_class:
+            sql += " AND regexp_matches(lower(medication), ?)"; params.append(_class_regex(drug_class))
         sql += " ORDER BY charttime DESC LIMIT 40"
         return [{"time": _iso(r["charttime"]), "medication": r["medication"], "event": r["event_txt"],
                  "hours_before_discharge": self._hours_before_discharge(r["charttime"])}

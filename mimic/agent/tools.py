@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from mimic.guideline import CATEGORIES, Facts, classify, pce_10yr_risk
 
-from .record import MimicRecord, LAB_NAMES
+from .record import DRUG_CLASSES, MimicRecord, LAB_NAMES
 
 
 # ------------------------------------------------- calculator tools (as in the prototype)
@@ -68,12 +68,23 @@ def list_procedures(rec: MimicRecord):
     return rec.procedures()
 
 
-def list_medication_orders(rec: MimicRecord, keyword: str | None = None, all_admissions: bool = False):
-    return rec.medication_orders(keyword=keyword, all_admissions=bool(all_admissions))
+def _class_from_keyword(keyword, drug_class):
+    """A class word passed as keyword ('antihypertensive' never appears in a drug name) becomes drug_class."""
+    k = (keyword or "").strip().lower().rstrip("s")
+    if drug_class is None and k in DRUG_CLASSES:
+        return None, k
+    return keyword, drug_class
 
 
-def list_administrations(rec: MimicRecord, keyword: str | None = None):
-    return rec.administrations(keyword=keyword)
+def list_medication_orders(rec: MimicRecord, keyword: str | None = None, all_admissions: bool = False,
+                           drug_class: str | None = None):
+    keyword, drug_class = _class_from_keyword(keyword, drug_class)
+    return rec.medication_orders(keyword=keyword, all_admissions=bool(all_admissions), drug_class=drug_class)
+
+
+def list_administrations(rec: MimicRecord, keyword: str | None = None, drug_class: str | None = None):
+    keyword, drug_class = _class_from_keyword(keyword, drug_class)
+    return rec.administrations(keyword=keyword, drug_class=drug_class)
 
 
 def get_labs(rec: MimicRecord, name: str | None = None, keyword: str | None = None, limit: int = 10):
@@ -108,7 +119,11 @@ TOOL_SPECS = [
     {"name": "list_diagnoses",
      "description": ("ICD-9 and ICD-10 diagnosis codes from ALL admissions up to the index admission, one row per code "
                      "(codes have no dots, e.g. I214 = I21.4), newest first, as a table of columns and rows. "
-                     "on_index_admission says whether the code is on the index admission. Use keyword to narrow."),
+                     "on_index_admission says whether the code is on the index admission. Call it ONCE with no "
+                     "keyword and check every row: keyword only matches the official ICD title text or a code prefix, "
+                     "and titles use ICD wording (e.g. 'Coronary atherosclerosis of native coronary artery', "
+                     "'Tobacco use disorder', 'Hypertensive chronic kidney disease'), so words such as 'ASCVD', "
+                     "'smoker' or 'PCI' match nothing."),
      "parameters": {"type": "object", "properties": {"keyword": _kw}}},
     {"name": "list_procedures",
      "description": "ICD-9 / ICD-10-PCS procedure codes from all admissions up to the index admission (e.g. CABG, PCI).",
@@ -118,11 +133,14 @@ TOOL_SPECS = [
                      "last_stop_hours_before_discharge (negative = still running after discharge). "
                      "Default: index admission only; all_admissions=true shows earlier admissions too."),
      "parameters": {"type": "object", "properties": {
-         "keyword": {"type": "string", "description": "Text in the drug name, e.g. 'statin' or 'lisinopril'."},
+         "drug_class": {"type": "string", "enum": sorted(DRUG_CLASSES),
+                         "description": "Every drug of this class, matched by generic and brand names."},
+         "keyword": {"type": "string", "description": "Text in one drug name, e.g. 'lisinopril'."},
          "all_admissions": {"type": "boolean", "default": False}}}},
     {"name": "list_administrations",
      "description": "Doses recorded by nurses (eMAR) on the index admission, newest first, with hours_before_discharge.",
-     "parameters": {"type": "object", "properties": {"keyword": _kw}}},
+     "parameters": {"type": "object", "properties": {"drug_class": {"type": "string", "enum": sorted(DRUG_CLASSES),
+                         "description": "Every drug of this class, matched by generic and brand names."}, "keyword": _kw}}},
     {"name": "get_labs",
      "description": (f"Blood test results up to the index time, newest first, inpatient and outpatient. "
                      f"name is one of {sorted(LAB_NAMES)}; or use keyword for other tests. "

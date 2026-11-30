@@ -103,3 +103,18 @@ def test_backend_refuses_remote_server():
     assert not _is_local("https://api.openai.com/v1")
     with pytest.raises(SystemExit):
         make_backend("openai", base_url="https://api.openai.com/v1")
+
+
+@needs_db
+def test_drug_class_finds_what_the_reference_uses(con):
+    """bp_treated / on_statin in the reference come from these regexes; the drug_class filter must see the same drugs."""
+    from mimic.agent.record import MimicRecord, index_admissions, reference_facts
+    from mimic.agent.tools import list_medication_orders
+    for subject_id, hadm_id in index_admissions(con)[:30]:
+        rec = MimicRecord(con, subject_id, hadm_id)
+        f = reference_facts(rec)
+        bp = list_medication_orders(rec, drug_class="antihypertensive")
+        assert list_medication_orders(rec, keyword="antihypertensives") == bp     # class word as keyword
+        if f.bp_treated:
+            assert bp, subject_id
+        assert all("nystatin" not in r["drug"].lower() for r in list_medication_orders(rec, drug_class="statin"))
