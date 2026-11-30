@@ -60,7 +60,14 @@ def main():
     out_dir = base / "runs" / name
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / "decisions.jsonl"
-    done = {json.loads(l)["patient_id"] for l in out.open() if l.strip()} if out.exists() else set()
+    def _server_failed(d):     # every episode stopped on a server error: rerun it instead of keeping it
+        eps = [e for s in d["samples"] for e in s.get("episodes", [])]
+        return bool(eps) and all(str(e.get("error") or "").startswith("server error") for e in eps)
+
+    kept = [l for l in out.open() if l.strip() and not _server_failed(json.loads(l))] if out.exists() else []
+    if out.exists():
+        out.write_text("".join(kept))
+    done = {json.loads(l)["patient_id"] for l in kept}
     todo = [(pid, h) for pid, h in todo_all if pid not in done]
     temp = None if a.temperature < 0 else a.temperature
     (out_dir / "run_config.json").write_text(json.dumps(
