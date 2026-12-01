@@ -39,10 +39,15 @@ Work only from tool results and follow these rules:
      disease (I11, I12, I13; 402, 403, 404, e.g. 40390, I129, I130).
    - smoker: true only if a CURRENT tobacco-use code (F17.2x, Z72.0, ICD-9 305.1 "Tobacco use disorder") is on the INDEX
      admission. History codes (Z87.891, V15.82) mean a former smoker: smoker = false, and cite nothing.
-   - statin_intolerance: an adverse effect of antihyperlipidemic drugs (T46.6X5, E942.2), drug-induced
-     or toxic myopathy (G72.0, 359.4) or rhabdomyolysis (M62.82, 728.88) in any admission; or, on the
-     index admission, decompensated liver disease (K70.3, K70.4, K72, K71.7, K74.6x, K76.6, K76.7;
-     570, 571.2, 571.5, 572.2, 572.4) or pregnancy (O codes, Z33, Z34; V22, V23, 630-679).
+   - statin_intolerance means ANY reason not to start a statin (intolerance OR contraindication), not
+     only a past reaction to a statin. It is true if ANY of these is present:
+     * in any admission: an adverse effect of antihyperlipidemic drugs (T46.6X5, E942.2), drug-induced
+       or toxic myopathy (G72.0, 359.4) or rhabdomyolysis (M62.82, 728.88);
+     * on the index admission: cirrhosis or liver failure (K70.3x "Alcoholic cirrhosis", K70.4x, K72.x
+       "Hepatic failure", K71.7, K74.6x, K76.6 "Portal hypertension", K76.7; 570, 571.2, 571.5 "Cirrhosis
+       of liver", 572.2, 572.4), or pregnancy (O codes, Z33, Z34; V22, V23, 630-679).
+     Check every diagnosis row for these before deciding; when it is true the guideline returns
+     contraindicated, whatever the other facts are.
 5. Race: pass "black" if the recorded race contains BLACK; otherwise "white".
 6. Age is the age from get_demographics.
 7. After gathering facts, ALWAYS call check_statin_guideline, then call submit_decision with the same
