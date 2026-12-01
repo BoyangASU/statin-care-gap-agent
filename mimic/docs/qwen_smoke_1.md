@@ -41,3 +41,33 @@ Category accuracy hides these because on_statin does not depend on them.
   and must not invent values or codes.
 
 Next: rerun the same 10 patients (same seed), then a stratified sample that includes care-gap patients.
+
+# Smoke test 2 (same 10 patients, Sol A100/H100 80 GB, after the tool fixes)
+
+| | test 1 | test 2 |
+|---|---|---|
+| category accuracy, single pass | 7/10 | 6/10 |
+| automated after self-check (all correct both times) | 8 | 4 |
+| bp_treated / hypertension / smoker errors after self-check | 6 / 3 / 2 | 1 / 0 / 0 |
+| ascvd errors after self-check | 3 | 3 |
+| tokens per patient (mean) | ~63k | ~36k |
+
+The tool fixes worked for the facts they targeted. New error types:
+
+1. **Over-inclusive ASCVD**: the model, now reading the whole diagnosis list, cited hypertensive heart or
+   kidney disease (I120, I130), heart failure (I5022, 42833), arrhythmia, cardiomyopathy and even an
+   aortic valve replacement (02RF08Z) as ASCVD. The verifier rejected the codes, so these were deferred.
+2. **Overriding the guideline tool**: twice the model submitted "indicated" although
+   check_statin_guideline returned not_indicated (an 80-year-old) or insufficient_data.
+3. **Labs older than 365 days**: the "invented" values in test 1 (LDL 70 / 199 / 26, LDL 146 / 228 / 40)
+   reappeared identically, so they are real results outside the window, not hallucinations.
+4. **Order timing**: a simvastatin order stopped 74 hours before discharge was read as on_statin.
+5. **Verifier false positive**: codes cited for facts set to false (e.g. former-smoker V1582 with
+   smoker = false) were flagged, which deferred two otherwise acceptable answers.
+6. **Reference gap found by the model**: for 10022880 the model cited V1254 (personal history of TIA /
+   cerebral infarction) as ASCVD. That is clinically right and was missing from the reference code set.
+
+Changes: ASCVD code set adds V1254 / Z8673 (labels: indicated 4 -> 5, insufficient_data 27 -> 26; only
+10022880 changes); labs and BP rows carry within_365_days; the prompt lists what is NOT ascvd, requires
+the exact category from check_statin_guideline, and evidence codes only for true facts; the verifier
+checks cited codes only for facts set to true.

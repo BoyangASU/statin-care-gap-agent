@@ -188,6 +188,7 @@ class MimicRecord:
                        [self.subject_id, self.index_time, *params, min(int(limit), 50)])
         return [{"time": _iso(r["charttime"]), "days_before_index": self._days_before(r["charttime"]),
                  "test": r["label"], "value": r["valuenum"] if r["valuenum"] is not None else r["value"],
+                 "within_365_days": self._days_before(r["charttime"]) <= 365,
                  "unit": r["valueuom"], "upper_limit_of_normal": r["ref_range_upper"],
                  "setting": "outpatient" if r["hadm_id"] is None else "inpatient"} for r in rows]
 
@@ -197,6 +198,7 @@ class MimicRecord:
                           ORDER BY chartdate DESC, seq_num, result_name, result_value LIMIT ?""",
                        [self.subject_id, self.index_time.date(), min(int(limit), 50)])
         return [{"date": _iso(r["chartdate"]), "days_before_index": self._days_before(r["chartdate"]),
+                 "within_365_days": self._days_before(r["chartdate"]) <= 365,
                  "measurement": r["result_name"], "value": r["result_value"]} for r in rows]
 
 

@@ -35,6 +35,8 @@ ASCVD_DX: dict[str, Spec] = {
             10: ["I702", "I703", "I704", "I705", "I706", "I707", "I739"]},
     # History of coronary revascularization (status codes).
     "revasc_history": {9: ["V4581", "V4582"], 10: ["Z951", "Z955", "Z9861"]},
+    # Personal history of TIA / cerebral infarction without residual deficits (like old MI for the heart).
+    "stroke_tia_history": {9: ["V1254"], 10: ["Z8673"]},
 }
 # Groups that make an admission an "index" ASCVD admission when coded as the
 # principal diagnosis (seq_num = 1): the acute event that brought them in.

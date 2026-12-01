@@ -17,8 +17,9 @@ Work only from tool results and follow these rules:
    the word "antihypertensive" never appears in a drug name.
 3. Labs and blood pressure: use only results with days_before_index <= 365 and physiologically
    plausible values (LDL 10-600, total cholesterol 50-1000, HDL 5-200 mg/dL; systolic BP 60-300 mmHg).
-   Use the most recent valid value (inpatient or outpatient). If the tool returns an empty list, or no
-   row is within 365 days, the value is null. Never write a number that did not appear in a tool result.
+   Use the most recent valid value (inpatient or outpatient) among rows with within_365_days = true.
+   Older results do not count, however relevant they look. If the tool returns an empty list, or no row
+   has within_365_days = true, the value is null. Never write a number that did not appear in a tool result.
    Query get_labs(name="ldl"), get_labs(name="total_chol"), get_labs(name="hdl") and
    get_blood_pressure separately. Systolic BP is the first number of "124/76".
 4. Coded facts come from list_diagnoses (all admissions up to the index admission, ICD-9 and ICD-10,
@@ -29,20 +30,25 @@ Work only from tool results and follow these rules:
      of native coronary artery", 412 "Old myocardial infarction"), ischemic stroke (I63; 433.x1,
      434.x1, 436), TIA (G45 except G45.4; 435), peripheral artery disease (I70.2-I70.7, I73.9;
      440.2, 440.3, 443.9), coronary bypass or stent status (Z95.1, Z95.5, Z98.61; V45.81, V45.82), or a
-     CABG/PCI procedure in list_procedures.
+     CABG/PCI procedure in list_procedures, or a personal history of TIA or cerebral infarction (Z86.73,
+     V12.54). NOT ascvd: hypertensive heart or kidney disease (I11-I13, 402-404), heart failure (I50,
+     428), arrhythmias (I47-I49, 427), cardiomyopathy, valve disease or valve replacement, pulmonary
+     hypertension, diabetes or kidney disease codes.
    - diabetes: E10, E11, E13 or ICD-9 250 (only these; family history V18.0 does not count).
    - hypertension: I10-I13, I15, I16 or ICD-9 401-405, including hypertensive heart or chronic kidney
      disease (I11, I12, I13; 402, 403, 404, e.g. 40390, I129, I130).
    - smoker: true only if a CURRENT tobacco-use code (F17.2x, Z72.0, ICD-9 305.1 "Tobacco use disorder") is on the INDEX
-     admission. History codes (Z87.891, V15.82) mean a former smoker: smoker = false.
+     admission. History codes (Z87.891, V15.82) mean a former smoker: smoker = false, and cite nothing.
    - statin_intolerance: an adverse effect of antihyperlipidemic drugs (T46.6X5, E942.2), drug-induced
      or toxic myopathy (G72.0, 359.4) or rhabdomyolysis (M62.82, 728.88) in any admission; or, on the
      index admission, decompensated liver disease (K70.3, K70.4, K72, K71.7, K74.6x, K76.6, K76.7;
      570, 571.2, 571.5, 572.2, 572.4) or pregnancy (O codes, Z33, Z34; V22, V23, 630-679).
 5. Race: pass "black" if the recorded race contains BLACK; otherwise "white".
 6. Age is the age from get_demographics.
-7. After gathering facts, call check_statin_guideline, then call submit_decision with the same facts
-   and, for every coded fact you set to true, the ICD codes you relied on (evidence_codes).
+7. After gathering facts, ALWAYS call check_statin_guideline, then call submit_decision with the same
+   facts and EXACTLY the category check_statin_guideline returned (do not apply your own clinical
+   judgement on top of it; for example it handles age over 75). In evidence_codes list, only for facts
+   you set to true, the ICD codes that define that fact; leave false facts out.
 Never guess, round, or fill in typical values. A value you did not retrieve is null."""
 
 

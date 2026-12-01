@@ -65,7 +65,7 @@ def verify(rec: MimicRecord, ep, lookback_days: int = 365) -> list[str]:
     codes = _record_codes(rec)
     cited = getattr(ep, "evidence_codes", None) or {}
     for fact, specs in FACT_SPECS.items():
-        for code in cited.get(fact) or []:
+        for code in (cited.get(fact) or []) if f.get(fact) else []:     # only codes backing a true fact
             code = str(code).replace(".", "").strip().upper()
             if code not in codes:
                 problems.append(f"Code {code} cited for {fact} is not in this patient's record.")
