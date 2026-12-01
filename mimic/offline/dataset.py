@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from collections import Counter
 from pathlib import Path
 
@@ -24,6 +25,7 @@ import numpy as np
 import pandas as pd
 
 from mimic import codes as C
+from mimic.guideline import Facts, classify
 
 FACTS = ["on_statin", "statin_intolerance", "ascvd", "diabetes", "smoker", "bp_treated", "hypertension",
          "ldl", "total_chol", "hdl", "sbp"]
@@ -45,7 +47,8 @@ FEATURES = (["agree", "n_distinct", "fact_agree", "majority_verified", "retried_
              "n_prob_final"] + sorted(set(PROBLEM_TYPES.values())) +
             ["ans_indicated", "ans_consider", "ans_contraindicated", "ans_insufficient", "ans_on_statin",
              "ans_not_indicated", "n_true_facts", "tools_mean", "tokens_mean_k", "step_limit_frac",
-             "guideline_called_frac", "n_dx_codes", "intol_codes_seen", "intol_seen_but_false"])
+             "guideline_called_frac", "n_dx_codes", "intol_codes_seen", "intol_seen_but_false",
+             "maj_material_problem", "maj_immaterial_only"])
 
 
 def severe(label: str, pred: str | None) -> bool:
@@ -53,6 +56,36 @@ def severe(label: str, pred: str | None) -> bool:
         return pred in RECOMMEND
     if label == "indicated":
         return pred not in RECOMMEND | {"contraindicated"}
+    return False
+
+
+def _classify(facts: dict):
+    try:
+        return classify(Facts(**{k: facts.get(k) for k in Facts.__dataclass_fields__}))[0]
+    except Exception:
+        return None
+
+
+def material(problem: str, facts: dict) -> bool:
+    """Could fixing this verifier problem change the guideline category?
+
+    The fact the problem names is perturbed (a yes/no fact flipped; a lab set to the value the message
+    reports, or to null) and the guideline is re-run. Problems that name no fact (no decision, no
+    diagnosis review, category mismatch) count as material. Uses only logged information.
+    """
+    named = [f for f in FACTS if f + "=" in problem or f"for {f}" in problem]
+    if not named:
+        return True
+    base = _classify(facts)
+    for f in named:
+        alt = dict(facts)
+        if f in BOOL_FACTS:
+            alt[f] = not bool(facts.get(f))
+        else:
+            m = re.search(r"index time is ([0-9]+(?:\.[0-9]+)?|None)", problem)
+            alt[f] = float(m.group(1)) if m and m.group(1) != "None" else None
+        if _classify(alt) != base:
+            return True
     return False
 
 
@@ -112,6 +145,10 @@ def patient_row(d: dict, k: int | None = None) -> dict:
     seen = any(len(r) >= 2 and any(C.icd_match(str(r[0]), int(r[1]), sp) for sp in INTOL_SPECS) for r in dx)
     row["intol_codes_seen"] = float(seen)
     row["intol_seen_but_false"] = float(seen and not any(bool(f.get("statin_intolerance")) for f in maj))
+    maj_samples = [(s, f) for s, f in zip(samples, facts) if s["final_category"] == top]
+    probs = [material(p, f) for s, f in maj_samples for p in s["final_problems"]]
+    row["maj_material_problem"] = float(any(probs))
+    row["maj_immaterial_only"] = float(bool(probs) and not any(probs))   # unverified only for harmless reasons
     row["tokens_total"] = d.get("input_tokens", 0) + d.get("output_tokens", 0)
     row["samples"] = json.dumps(cats)          # per-sample answers, for multi-step replay later
     return row

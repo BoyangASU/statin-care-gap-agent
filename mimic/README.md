@@ -170,10 +170,13 @@ that on a compute node.
 ## Offline RL (learned deferral)
 
 ```bash
-python -m mimic.offline.dataset   --labels-dir results_mimic/demo --run qwen_k3_v3
-python -m mimic.offline.baselines --labels-dir results_mimic/demo --run qwen_k3_v3
+python -m mimic.offline.dataset   --labels-dir results_mimic/demo --run qwen_k3_v4
+python -m mimic.offline.baselines --labels-dir results_mimic/demo --run qwen_k3_v4
 ```
 
-Writes `offline_dataset.csv`, `offline_baselines.csv` and `offline_risk_coverage.csv` into the run folder.
+Writes `offline_dataset.csv`, `offline_baselines.csv`, `offline_policies.csv` and `offline_risk_coverage.csv`
+into the run folder. Methods: fixed rule, rule with "material" verifier failures only, agreement, verifier,
+logistic, gradient boosting (needs scikit-learn), distributional critic, critic + probabilistic barrier
+(PCBF), oracle.
 With fewer than 200 patients the learned rules are only a pipeline check; the real dataset is about
 1,000 full MIMIC-IV patients at k=5, run on Sol only.
