@@ -41,6 +41,7 @@ on MIMIC (needs a GPU for local Qwen3-8B).
 | `agent/pipeline.py` | k samples, verify, one retry, majority vote, deferral (same logic as the prototype). |
 | `build_labels.py`, `run_agent.py`, `evaluate.py` | Labels, runs, and the prototype's metrics on MIMIC. |
 | `guideline.py`, `evaluation.py` | Copies of the prototype's rules (6 categories, PCE) and metrics; a test checks the rules copy is identical when `src/` is present. |
+| `scripts/` | `thunder_server.sh` (start Qwen on a rented GPU), `sol_connect.sh`, `run_qwen.sh` (run and evaluate from Sol). Demo only. |
 | `tests/` | `test_codes.py` (no data); `test_agent.py` (set `MIMIC_DEMO_DB` to run the data tests). |
 | `docs/demo_summary.md` | Output of `describe.py` (task B) on MIMIC-IV Demo 2.2 (public, ODbL). |
 | `docs/demo_patient_level.md` | Output of `patient_level.py` (task A) on the Demo. |
@@ -112,6 +113,30 @@ python -m mimic.run_agent --db data/mimic_demo.duckdb --labels-dir results_mimic
     --base-url http://localhost:8000/v1 --model qwen3-8b --n 100 --k 3 --workers 4 --run-name qwen_k3
 python -m mimic.evaluate --labels-dir results_mimic/demo --run qwen_k3 --bootstrap 2000
 ```
+
+### With a rented GPU (Thunder Compute), MIMIC-IV Demo only
+
+Code, data and results stay on Sol; the rented machine only serves Qwen. Credentialed MIMIC-IV
+must not go through it.
+
+```bash
+# On Sol, first time on a new Thunder machine
+tnr create --gpu a6000 --num-gpus 1 --vcpus 8 --template base --disk 100
+tnr connect 0
+# now on Thunder
+curl -fsSL https://raw.githubusercontent.com/BoyangASU/statin-care-gap-agent/claude/project-thread-e5bipv/mimic/scripts/thunder_server.sh -o ~/thunder_server.sh
+bash ~/thunder_server.sh          # installs vLLM once, asks for the key from Sol once, starts Qwen
+exit
+# back on Sol
+cd ~/statin-mimic && git pull
+bash mimic/scripts/run_qwen.sh qwen_smoke2                    # 10 patients, k=1, then evaluate
+bash mimic/scripts/run_qwen.sh qwen_k3 --n 100 --k 3 --workers 4
+tnr delete 0                      # stop billing when done
+```
+
+`mimic/scripts/sol_connect.sh` (sourced by `run_qwen.sh`) keeps the key in `~/.vllm_key`, finds the
+instance URL with `tnr ports list`, forwards port 8000 and checks the connection. Running
+`thunder_server.sh` again is safe: it restarts a stuck or suspended server.
 
 The backend only talks to a local server (localhost or a bare node name such
 as `sg017`). That is required for credentialed MIMIC-IV.
