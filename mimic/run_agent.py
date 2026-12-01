@@ -43,11 +43,17 @@ def main():
     p.add_argument("--workers", type=int, default=1)
     p.add_argument("--stratify", action="store_true", help="sample about equally from each reference label")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--only-label", nargs="+", help="keep only patients with these reference labels, e.g. contraindicated")
+    p.add_argument("--ids", nargs="+", help="run exactly these patient ids")
     p.add_argument("--run-name")
     a = p.parse_args()
 
     base = Path(a.labels_dir)
     labels = pd.read_csv(base / "labels.csv", dtype={"patient_id": str})
+    if a.only_label:
+        labels = labels[labels["label"].isin(a.only_label)]
+    if a.ids:
+        labels = labels[labels["patient_id"].isin([str(i) for i in a.ids])]
     if a.stratify:
         per = -(-a.n // labels["label"].nunique())
         pick = labels.groupby("label", group_keys=False).apply(
