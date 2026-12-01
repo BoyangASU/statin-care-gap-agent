@@ -23,7 +23,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 import pandas as pd
@@ -100,7 +100,7 @@ def main():
         if not a.allow_remote and not _is_local(base):
             raise SystemExit(f"Refusing base_url={base!r}: MIMIC data may only go to a local model server. "
                              f"Use --allow-remote only for the public Demo.")
-        client = OpenAI(base_url=base, api_key=os.environ.get("OPENAI_API_KEY", "EMPTY"))
+        client = OpenAI(base_url=base, api_key=os.environ.get("OPENAI_API_KEY", "EMPTY"), timeout=300, max_retries=1)
 
         def make(i):
             patient = LLMPatient(client, a.patient_model or a.model)
@@ -120,7 +120,13 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     rows, steps = [], []
     with open(out / "interviews.jsonl", "w") as fh, ThreadPoolExecutor(max(1, a.workers)) as ex:
-        for k, d in enumerate(ex.map(one, jobs), 1):
+        futs = [ex.submit(one, j) for j in jobs]
+        for k, fut in enumerate(as_completed(futs), 1):     # print each interview as soon as it ends
+            try:
+                d = fut.result()
+            except Exception as e:                          # e.g. a model call timed out
+                print(f"[{k}/{len(jobs)}] failed: {type(e).__name__}: {str(e)[:200]}")
+                continue
             fh.write(json.dumps(d, default=str) + "\n"); fh.flush()
             sc = d["score"]
             print(f"[{k}/{len(jobs)}] {sc['sid']:<16} {sc['kind']:<15} {sc['record_category']:>17} -> "
