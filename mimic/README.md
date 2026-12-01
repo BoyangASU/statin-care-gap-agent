@@ -43,6 +43,7 @@ on MIMIC (needs a GPU for local Qwen3-8B).
 | `guideline.py`, `evaluation.py` | Copies of the prototype's rules (6 categories, PCE) and metrics; a test checks the rules copy is identical when `src/` is present. |
 | `scripts/` | `thunder_server.sh` (start Qwen on a rented GPU), `sol_connect.sh`, `run_qwen.sh` (run and evaluate from Sol). Demo only. |
 | `offline/` | Offline RL for learned deferral: `dataset.py` turns a k-sample run into one row per patient (features, correct/severe, rewards); `baselines.py` compares deferral rules by risk-coverage. |
+| `conversation/`, `run_interviews.py` | Step 2, the conversation agent: simulated patients (local Qwen) hold what the record misses; the interviewer asks. A discrete question-selection policy (ask_all, value of information, random, or learned offline by fitted Q iteration with a stop barrier) decides what to ask; the frozen LLM phrases questions and extracts answers. |
 | `tests/` | `test_codes.py` (no data); `test_agent.py` (set `MIMIC_DEMO_DB` to run the data tests). |
 | `docs/demo_summary.md` | Output of `describe.py` (task B) on MIMIC-IV Demo 2.2 (public, ODbL). |
 | `docs/demo_patient_level.md` | Output of `patient_level.py` (task A) on the Demo. |
@@ -180,3 +181,22 @@ logistic, gradient boosting (needs scikit-learn), distributional critic, critic 
 (PCBF), oracle.
 With fewer than 200 patients the learned rules are only a pipeline check; the real dataset is about
 1,000 full MIMIC-IV patients at k=5, run on Sol only.
+
+## Conversation agent (step 2): question selection as RL
+
+Records miss things a clinician learns by asking (outside labs, a stopped statin, a past side effect,
+smoking). Scenarios come from MIMIC patient-level facts; `outside_labs` starts from real insufficient_data
+patients, with simulated lab values copied from another patient. The LLM stays frozen; what to ask is a
+policy over {statin_use, side_effects, outside_labs, blood_pressure, smoking, stop}, with reward
++1 correct / -5 wrong / -20 severe, minus 0.05 per question.
+
+```bash
+python -m mimic.run_interviews --backend scripted --policy voi                       # harness check, no model
+python -m mimic.run_interviews --base-url http://localhost:8000/v1 --interviewer free --run-name conv_free
+python -m mimic.run_interviews --base-url http://localhost:8000/v1 --policy ask_all --run-name conv_ask_all
+python -m mimic.run_interviews --base-url http://localhost:8000/v1 --policy voi --run-name conv_voi
+python -m mimic.run_interviews --base-url http://localhost:8000/v1 --policy random --repeats 5 --run-name conv_random
+python -m mimic.conversation.offline_q --steps results_mimic/demo/interviews/conv_random/steps.csv
+python -m mimic.run_interviews --base-url http://localhost:8000/v1 --policy fqi \
+    --q-model results_mimic/demo/interviews/conv_random/q_model.json --run-name conv_fqi
+```
