@@ -42,7 +42,8 @@ def _record_codes(rec: MimicRecord) -> dict[str, int]:
     return out
 
 
-def verify(rec: MimicRecord, ep, lookback_days: int = 365) -> list[str]:
+def verify(rec: MimicRecord, ep, lookback_days: int = 365, prior_tools=()) -> list[str]:
+    """prior_tools: tools called in the attempt this one retries (a targeted retry need not re-list)."""
     if ep.error or ep.category not in CATEGORIES:
         return [f"No valid decision was submitted ({ep.error or ep.category})."]
     f, problems = ep.facts or {}, []
@@ -78,10 +79,11 @@ def verify(rec: MimicRecord, ep, lookback_days: int = 365) -> list[str]:
         # (flagging it made the model drop correct facts on retry). Flag only when nothing valid is left.
         if off_list and not n_valid:
             problems.append(f"Code(s) {', '.join(off_list)} cited for {fact} do not define {fact}, and no "
-                            f"other cited code does.")
+                            f"other cited code does. Look through list_diagnoses for a code that does "
+                            f"before changing {fact}.")
         if f.get(fact) and not cited.get(fact):
             problems.append(f"{fact}=true but no supporting ICD code was cited in evidence_codes.")
-    if "list_diagnoses" not in {t["tool"] for t in ep.trace}:
+    if "list_diagnoses" not in {t["tool"] for t in ep.trace} | set(prior_tools):
         problems.append("Diagnoses were not reviewed (call list_diagnoses).")
     try:
         cat, _ = classify(Facts(**{k: f.get(k) for k in Facts.__dataclass_fields__}))

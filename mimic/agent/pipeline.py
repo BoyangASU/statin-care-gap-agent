@@ -59,7 +59,7 @@ def decide(rec, backend, k=3, tau=0.8, self_check=True, lookback_days=365) -> De
         eps, final, p2 = [ep], ep, p1
         if self_check and p1:
             final = backend.run(rec, feedback=retry_feedback(p1, ep))
-            p2 = verify(rec, final, lookback_days)
+            p2 = verify(rec, final, lookback_days, prior_tools={t["tool"] for t in ep.trace})
             eps.append(final)
         for e in eps:
             tin += e.input_tokens; tout += e.output_tokens
