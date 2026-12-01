@@ -42,6 +42,7 @@ on MIMIC (needs a GPU for local Qwen3-8B).
 | `build_labels.py`, `run_agent.py`, `evaluate.py` | Labels, runs, and the prototype's metrics on MIMIC. |
 | `guideline.py`, `evaluation.py` | Copies of the prototype's rules (6 categories, PCE) and metrics; a test checks the rules copy is identical when `src/` is present. |
 | `scripts/` | `thunder_server.sh` (start Qwen on a rented GPU), `sol_connect.sh`, `run_qwen.sh` (run and evaluate from Sol). Demo only. |
+| `offline/` | Offline RL for learned deferral: `dataset.py` turns a k-sample run into one row per patient (features, correct/severe, rewards); `baselines.py` compares deferral rules by risk-coverage. |
 | `tests/` | `test_codes.py` (no data); `test_agent.py` (set `MIMIC_DEMO_DB` to run the data tests). |
 | `docs/demo_summary.md` | Output of `describe.py` (task B) on MIMIC-IV Demo 2.2 (public, ODbL). |
 | `docs/demo_patient_level.md` | Output of `patient_level.py` (task A) on the Demo. |
@@ -165,3 +166,14 @@ that on a compute node.
   `starttime <= dischtime`.
 - `labevents.hadm_id` is NULL for outpatient labs, so labs are joined by
   `subject_id` and time window.
+
+## Offline RL (learned deferral)
+
+```bash
+python -m mimic.offline.dataset   --labels-dir results_mimic/demo --run qwen_k3_v3
+python -m mimic.offline.baselines --labels-dir results_mimic/demo --run qwen_k3_v3
+```
+
+Writes `offline_dataset.csv`, `offline_baselines.csv` and `offline_risk_coverage.csv` into the run folder.
+With fewer than 200 patients the learned rules are only a pipeline check; the real dataset is about
+1,000 full MIMIC-IV patients at k=5, run on Sol only.
