@@ -1,3 +1,5 @@
+import json
+
 SYSTEM_PROMPT = """You are a clinical decision-support agent for cardiovascular prevention, reviewing a
 hospital electronic health record (MIMIC-IV). The patient may have been admitted for any reason.
 For ONE patient, decide which statin category applies at the index time (the discharge of the
@@ -61,8 +63,26 @@ def user_prompt(patient_id: str, feedback: str | None = None) -> str:
     msg = (f"Patient {patient_id}. Review the record up to the index time and determine the statin "
            f"category.")
     if feedback:
-        msg += ("\n\nA reviewer checked your previous attempt against the record and found these "
-                f"problems:\n{feedback}\nRedo the assessment from the start: call the tools again (including "
-                f"list_diagnoses with no keyword) and correct only what the tool results support. Do not invent "
-                f"values or codes to satisfy the reviewer.")
+        msg += "\n\n" + feedback
     return msg
+
+
+def retry_feedback(problems: list[str], ep) -> str:
+    """Retry message: the previous answer plus the reviewer's problems, asking for a targeted fix.
+
+    The earlier wording ("redo the assessment from the start") made the model rebuild its answer and
+    drop facts the reviewer had not questioned (qwen_contra_v4: statin_intolerance lost after a flag
+    on an unrelated ascvd code). Now the previous answer is shown and only flagged items may change.
+    """
+    prev = {"facts": ep.facts, "evidence_codes": ep.evidence_codes, "category": ep.category}
+    return ("Your previous submission was:\n" + json.dumps(prev, default=str) + "\n\n"
+            "A reviewer checked it against the record and found these problems:\n"
+            + "\n".join(f"- {p}" for p in problems) + "\n\n"
+            "Fix ONLY these problems. Keep every other fact, value and evidence code exactly as in your "
+            "previous submission. You may call tools to check the flagged items.\n"
+            "- If a cited code is rejected, remove that code. The fact stays true if another cited code "
+            "still supports it; set it to false only if no code in the record supports it.\n"
+            "- If a true fact has no cited code, add its ICD codes from list_diagnoses. Do not set the fact "
+            "to false just because the codes were missing.\n"
+            "- Do not invent values or codes to satisfy the reviewer.\n"
+            "Then call check_statin_guideline again and submit_decision with its category.")

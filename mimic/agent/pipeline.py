@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import asdict, dataclass, field
 
+from .prompts import retry_feedback
 from .verifier import verify
 
 
@@ -57,7 +58,7 @@ def decide(rec, backend, k=3, tau=0.8, self_check=True, lookback_days=365) -> De
         p1 = verify(rec, ep, lookback_days)
         eps, final, p2 = [ep], ep, p1
         if self_check and p1:
-            final = backend.run(rec, feedback="\n".join(f"- {p}" for p in p1))
+            final = backend.run(rec, feedback=retry_feedback(p1, ep))
             p2 = verify(rec, final, lookback_days)
             eps.append(final)
         for e in eps:

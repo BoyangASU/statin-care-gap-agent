@@ -65,12 +65,20 @@ def verify(rec: MimicRecord, ep, lookback_days: int = 365) -> list[str]:
     codes = _record_codes(rec)
     cited = getattr(ep, "evidence_codes", None) or {}
     for fact, specs in FACT_SPECS.items():
+        off_list, n_valid = [], 0
         for code in (cited.get(fact) or []) if f.get(fact) else []:     # only codes backing a true fact
             code = str(code).replace(".", "").strip().upper()
             if code not in codes:
                 problems.append(f"Code {code} cited for {fact} is not in this patient's record.")
             elif not any(C.icd_match(code, codes[code], s) for s in specs):
-                problems.append(f"Code {code} cited for {fact} does not define {fact}.")
+                off_list.append(code)
+            else:
+                n_valid += 1
+        # An extra, off-list code next to a valid one does not change the fact, so it is not a problem
+        # (flagging it made the model drop correct facts on retry). Flag only when nothing valid is left.
+        if off_list and not n_valid:
+            problems.append(f"Code(s) {', '.join(off_list)} cited for {fact} do not define {fact}, and no "
+                            f"other cited code does.")
         if f.get(fact) and not cited.get(fact):
             problems.append(f"{fact}=true but no supporting ICD code was cited in evidence_codes.")
     if "list_diagnoses" not in {t["tool"] for t in ep.trace}:
