@@ -39,7 +39,7 @@ fi
 
 # 2. API key (the same one as ~/.vllm_key on Sol)
 if [ "${RESET_KEY:-0}" = "1" ] || [ ! -s "$KEY_FILE" ]; then
-    read -r -p "Paste the key from Sol (run 'cat ~/.vllm_key' there): " k
+    read -r -s -p "Paste the key from Sol (run 'cat ~/.vllm_key' there; it will not be shown): " k; echo
     k=${k#KEY=}
     if [ ${#k} -lt 16 ]; then echo "That key looks too short; nothing changed."; exit 1; fi
     echo "KEY=$k" > "$KEY_FILE"; chmod 600 "$KEY_FILE"
