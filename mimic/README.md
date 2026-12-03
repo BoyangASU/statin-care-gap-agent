@@ -43,7 +43,7 @@ on MIMIC (needs a GPU for local Qwen3-8B).
 | `guideline.py`, `evaluation.py` | Copies of the prototype's rules (6 categories, PCE) and metrics; a test checks the rules copy is identical when `src/` is present. |
 | `scripts/` | `thunder_server.sh` (start Qwen on a rented GPU), `sol_connect.sh`, `run_qwen.sh` (run and evaluate from Sol). Demo only. |
 | `offline/` | Offline RL for learned deferral: `dataset.py` turns a k-sample run into one row per patient (features, correct/severe, rewards); `baselines.py` compares deferral rules by risk-coverage. |
-| `conversation/`, `run_interviews.py` | Step 2, the conversation agent: simulated patients (local Qwen) hold what the record misses; the interviewer asks. A discrete question-selection policy (ask_all, value of information, random, or learned offline by fitted Q iteration with a stop barrier) decides what to ask; the frozen LLM phrases questions and extracts answers. |
+| `conversation/`, `run_interviews.py` | Step 2, the conversation agent: simulated patients (local Qwen) hold what the record misses; the interviewer asks. A discrete question-selection policy (ask_all, value of information, random, or learned offline by distributional fitted Q iteration with a PCBF barrier on P(severe)) decides what to ask; the frozen LLM phrases questions and extracts answers. |
 | `tests/` | `test_codes.py` (no data); `test_agent.py` (set `MIMIC_DEMO_DB` to run the data tests). |
 | `docs/demo_summary.md` | Output of `describe.py` (task B) on MIMIC-IV Demo 2.2 (public, ODbL). |
 | `docs/demo_patient_level.md` | Output of `patient_level.py` (task A) on the Demo. |

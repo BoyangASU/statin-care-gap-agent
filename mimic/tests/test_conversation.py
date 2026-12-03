@@ -53,6 +53,8 @@ def test_offline_q_learns_from_random_logs(tmp_path):
                 steps.append({"sid": sc["sid"], "repeat": rep, "t": t, "action": st["action"],
                               "episode_reward": sc["reward"], "correct_after": sc["correct_after"], **st["state"]})
     import json
-    path = tmp_path / "q.json"; path.write_text(json.dumps(fit(pd.DataFrame(steps))))
-    rows = _run(LearnedPolicy(path), scen)
-    assert all(r["steps"][-1]["action"] == "stop" for _, r, _ in rows)
+    for method in ("distributional", "expected"):
+        path = tmp_path / f"{method}.json"; path.write_text(json.dumps(fit(pd.DataFrame(steps), method=method)))
+        rows = _run(LearnedPolicy(path), scen)
+        assert all(r["steps"][-1]["action"] == "stop" for _, r, _ in rows)
+        assert sum(sc["severe_after"] for _, _, sc in rows) == 0

@@ -62,7 +62,7 @@ def main():
     p.add_argument("--interviewer", choices=["free", "policy"], default="policy")
     p.add_argument("--policy", choices=list(POLICIES) + ["fqi"], default="voi")
     p.add_argument("--q-model", help="--policy fqi: q_model.json from mimic.conversation.offline_q")
-    p.add_argument("--eps-severe", type=float, default=0.05, help="--policy fqi: stop barrier threshold")
+    p.add_argument("--eps-severe", type=float, help="--policy fqi: barrier on P(severe) (default: the value it was trained with)")
     p.add_argument("--p-stop", type=float, default=0.15, help="random policy: stop probability per step")
     p.add_argument("--repeats", type=int, default=1, help="episodes per scenario (use >1 with --policy random)")
     p.add_argument("--n", type=int, default=10, help="scenarios per type")
@@ -138,6 +138,8 @@ def main():
                 steps.append({"sid": sc["sid"], "repeat": d["repeat"], "t": t, "action": st["action"],
                               "episode_reward": sc["reward"], "correct_after": sc["correct_after"], **st["state"]})
 
+    if not rows:
+        raise SystemExit("All interviews failed; see the errors above.")
     by, overall = summarize(rows)
     pd.set_option("display.width", 160)
     print("\nBy scenario type:\n" + by.to_string())
