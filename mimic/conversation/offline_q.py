@@ -207,9 +207,20 @@ def main():
     ap.add_argument("--folds", type=int, default=0,
                     help="with --fold k: train only on patients outside fold k (test on fold k)")
     ap.add_argument("--fold", type=int)
+    ap.add_argument("--drop-features", default="",
+                    help="comma-separated state features to leave out (ablation), e.g. relevant_left")
+    ap.add_argument("--max-repeat", type=int,
+                    help="use only the first R random episodes per scenario (data-size ablation)")
     ap.add_argument("--out")
     a = ap.parse_args()
     steps = pd.read_csv(a.steps)
+    drop = [c for c in a.drop_features.split(",") if c]
+    missing = [c for c in drop if c not in steps.columns]
+    if missing:
+        raise SystemExit(f"unknown features: {missing}")
+    steps = steps.drop(columns=drop)
+    if a.max_repeat:
+        steps = steps[steps["repeat"] < a.max_repeat]
     if a.folds:
         from .scenarios import fold_of
         steps = steps[[fold_of(x, a.folds) != a.fold for x in steps["sid"]]]
@@ -218,7 +229,8 @@ def main():
     out = Path(a.out) if a.out else Path(a.steps).with_name(
         "q_model.json" if a.method == "distributional" else "q_model_expected.json")
     out.write_text(json.dumps(m))
-    print(f"Fitted {a.method} Q on {m['n_steps']} steps from {m['n_episodes']} episodes -> {out}")
+    print(f"Fitted {a.method} Q on {m['n_steps']} steps from {m['n_episodes']} episodes"
+          f"{' without ' + ','.join(drop) if drop else ''} -> {out}")
 
 
 if __name__ == "__main__":

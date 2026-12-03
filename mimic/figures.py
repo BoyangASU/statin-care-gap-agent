@@ -1,4 +1,4 @@
-"""Figures for the Demo results: record agent (frozen v4), offline deferral, conversation policies.
+"""Figures for the Demo results: record agent (frozen v4), offline deferral, conversation policies and ablations.
 
   python -m mimic.figures --labels-dir results_mimic/demo
 
@@ -8,6 +8,10 @@ Reads what the runs already saved (no model calls) and writes PNG + PDF to <labe
   fig3_heldout            interviews/heldout_*_fold{k}/interviews.jsonl (patient split, pooled over folds)
   fig4_offline_deferral   runs/<record-run>/offline_risk_coverage.csv (from mimic.offline.baselines)
   fig5_tokens             token cost per interview, from the conversation runs
+  fig6_eps_sweep          PCBF barrier sweep (LLM and scripted)            from conv_experiments.sh
+  fig7_ablation           no barrier / no VOI feature / expected-value FQI  from conv_experiments.sh
+  fig8_data_size          training data size                                from conv_experiments.sh
+  fig9_hard_patients      plain vs harder simulated patients                from conv_experiments.sh
 A missing run is skipped with a note, so the script works on partial results.
 """
 from __future__ import annotations
@@ -33,6 +37,9 @@ POLICY = {   # key: (legend name, colour), in legend order
     "voi": ("Value-of-information rule", "#2e9e6a"),
     "expected": ("Expected-value FQI (no barrier)", "#8c6bd1"),
     "dfqi": ("Distributional FQI + PCBF (ours)", "#2463d1"),
+    "nobarrier": ("Distributional FQI, no barrier (ε = 1)", "#7fa7e8"),
+    "norel": ("Ours without the VOI feature (relevant_left)", "#1a3f86"),
+    "transfer": ("Ours, trained on plain patients", "#9db8e6"),
 }
 STAGE = {"single pass": ("Single pass", "#b8c4d6"), "+ self-check": ("+ Verifier self-check", "#6f95d6"),
          "+ self-consistency + deferral": ("Full pipeline (k = 3 + deferral)", "#2463d1")}
@@ -107,16 +114,6 @@ def policy_summary(df: pd.DataFrame, policy: str) -> dict:
             "tokens": df["tokens"].mean() if "tokens" in df else np.nan}
 
 
-def conversation_tables(base: Path, in_sample: dict, heldout: dict, folds: int):
-    ins = [policy_summary(d, p) for p, r in in_sample.items() if (d := interview_rows(base, r)) is not None]
-    held = []
-    for p, pattern in heldout.items():
-        parts = [d for k in range(folds) if (d := interview_rows(base, pattern.format(k=k))) is not None]
-        if parts:
-            held.append(policy_summary(pd.concat(parts), p))
-    return pd.DataFrame(ins), pd.DataFrame(held)
-
-
 # ------------------------------------------------------------------ figures -------------------------
 def fig_record(table: pd.DataFrame, kpi: dict, out: Path, note=""):
     """The frozen agent, stage by stage: accuracy on what it automates, and how much it automates."""
@@ -172,32 +169,117 @@ def fig_conversation(ins: pd.DataFrame, out: Path, note=""):
     _save(fig, out, "fig2_conversation", note)
 
 
-def fig_heldout(held: pd.DataFrame, out: Path, note=""):
-    """Held-out patients: accuracy with 95% CI, severe errors, questions, reward."""
-    fig, ax = plt.subplots(1, 4, figsize=(13, 4))
-    cols = [POLICY[p][1] for p in held["policy"]]; x = np.arange(len(held))
-    ci = np.array([wilson(r.correct, r.n) for r in held.itertuples()]); acc = held["accuracy"].to_numpy()
+def fig_compare(groups: list, out: Path, name: str, title: str, note=""):
+    """Held-out comparison, 4 panels. groups = [(policy key, [pooled run DataFrame, ...])]; with several runs
+    (repeats) the bar is their mean and the dots show each run, so the spread is the LLM's run-to-run noise."""
+    groups = [(k, runs) for k, runs in groups if runs]
+    if not groups:
+        return
+    fig, ax = plt.subplots(1, 4, figsize=(max(13, 2.6 * len(groups) + 5), 4.2))
+    keys = [k for k, _ in groups]; cols = [POLICY[k][1] for k in keys]; x = np.arange(len(groups))
+    per = [[policy_summary(d, k) for d in runs] for k, runs in groups]
+    tot = [(sum(r["correct"] for r in rs), sum(r["n"] for r in rs)) for rs in per]
+
+    acc = np.array([c / n for c, n in tot]); ci = np.array([wilson(c, n) for c, n in tot])
     ax[0].bar(x, acc, color=cols, width=0.7, yerr=[acc - ci[:, 0], ci[:, 1] - acc], capsize=5,
               error_kw={"ecolor": INK, "elinewidth": 1.2})
-    for i, r in enumerate(held.itertuples()):
-        ax[0].text(i, 0.04, f"{r.correct}/{r.n}", ha="center", color="white", fontsize=10, fontweight="bold")
+    for i, (c, n) in enumerate(tot):
+        ax[0].text(i, 0.04, f"{c}/{n}", ha="center", color="white", fontsize=9.5, fontweight="bold")
     ax[0].set_ylim(0, 1.1); ax[0].yaxis.set_major_formatter(PercentFormatter(1.0, decimals=0))
     ax[0].set_title("Accuracy (95% CI)")
-    bars = ax[1].bar(x, held["severe"], color=cols, width=0.7); ax[1].bar_label(bars, padding=3, fontsize=11)
-    ax[1].set_ylim(0, max(3, held["severe"].max() + 1)); ax[1].yaxis.set_major_locator(plt.MaxNLocator(integer=True))
-    ax[1].set_title("Severe errors (count)")
-    bars = ax[2].bar(x, held["questions"], color=cols, width=0.7)
-    ax[2].bar_label(bars, [f"{v:.2f}" for v in held["questions"]], padding=3, fontsize=10)
-    ax[2].set_ylim(0, held["questions"].max() * 1.22); ax[2].set_title("Questions per interview")
-    bars = ax[3].bar(x, held["reward"], color=cols, width=0.7); ax[3].axhline(0, color="#8c959f", lw=0.9)
-    ax[3].bar_label(bars, [f"{v:+.2f}" for v in held["reward"]], padding=3, fontsize=10)
-    lo, hi = min(0, held["reward"].min()), max(0, held["reward"].max()); pad = 0.22 * (hi - lo)
-    ax[3].set_ylim(lo - pad, hi + pad); ax[3].set_title("Mean reward")
+    for a, metric, title_, fmt in ((ax[1], "severe", "Severe errors per run", "{:.1f}"),
+                                   (ax[2], "questions", "Questions per interview", "{:.2f}"),
+                                   (ax[3], "reward", "Mean reward", "{:+.2f}")):
+        vals = [[r[metric] for r in rs] for rs in per]; mean = np.array([np.mean(v) for v in vals])
+        bars = a.bar(x, mean, color=cols, width=0.7)
+        a.bar_label(bars, [fmt.format(m) if metric != "severe" or len(v) > 1 else f"{int(m)}"
+                           for m, v in zip(mean, vals)], padding=3, fontsize=10)
+        if any(len(v) > 1 for v in vals):
+            for i, v in enumerate(vals):
+                a.scatter(np.full(len(v), i) + np.linspace(-0.12, 0.12, len(v)), v, s=16, color=INK, zorder=4)
+        lo, hi = min(0, min(map(min, vals))), max(0, max(map(max, vals)))
+        pad = 0.25 * (hi - lo) if hi > lo else 1
+        a.set_ylim(lo - (pad if lo < 0 else 0), hi + pad); a.set_title(title_)
+        if metric == "reward":
+            a.axhline(0, color="#8c959f", lw=0.9)
+        if metric == "severe":
+            a.yaxis.set_major_locator(plt.MaxNLocator(integer=True))
     for a in ax:
         a.set_xticks([])
+    fig.suptitle(title, x=0.01, ha="left", fontweight="bold", fontsize=13.5)
+    fig.tight_layout(rect=(0, 0, 1, 0.83))
+    extra = [Line2D([], [], marker="o", ls="", color=INK, markersize=4, label="One run")] \
+        if any(len(r) > 1 for _, r in groups) else []
+    _policy_legend(fig, keys, y=0.95, extra=extra)
+    _save(fig, out, name, note)
+
+
+def fig_eps(llm: pd.DataFrame, scripted: pd.DataFrame, out: Path, note=""):
+    """PCBF barrier sweep: severe errors, accuracy and questions as eps grows (eps = 1: no barrier)."""
+    fig, ax = plt.subplots(1, 3, figsize=(13, 4))
+    for df, lab, ls, mk in ((llm, "Qwen3-8B patient and speaker", "-", "o"),
+                            (scripted, "Scripted patient (no LLM noise)", "--", "s")):
+        if df is None or df.empty:
+            continue
+        df = df.sort_values("eps")
+        for a, m in zip(ax, ("severe", "accuracy", "questions")):
+            a.plot(df["eps"], df[m], ls=ls, marker=mk, color=POLICY["dfqi"][1], lw=2, ms=7, label=lab)
+    for a, t in zip(ax, ("Severe errors (held-out, pooled)", "Accuracy", "Questions per interview")):
+        a.set_xscale("log"); a.set_xlabel("Barrier threshold ε on P(severe)  (1 = no barrier)"); a.set_title(t)
+        a.grid(axis="x", color=GRID)
+    ax[0].yaxis.set_major_locator(plt.MaxNLocator(integer=True)); ax[1].yaxis.set_major_formatter(PercentFormatter(1.0))
     fig.tight_layout(rect=(0, 0, 1, 0.86))
-    _policy_legend(fig, list(held["policy"]), y=1.0)
-    _save(fig, out, "fig3_heldout", note)
+    h, l = ax[0].get_legend_handles_labels()
+    fig.legend(h, l, loc="upper center", bbox_to_anchor=(0.5, 1.0), ncol=2, fontsize=10)
+    _save(fig, out, "fig6_eps_sweep", note)
+
+
+def fig_datasize(df: pd.DataFrame, out: Path, note=""):
+    fig, ax = plt.subplots(1, 3, figsize=(13, 4))
+    df = df.sort_values("episodes")
+    for a, m, t in zip(ax, ("accuracy", "severe", "questions"),
+                       ("Accuracy", "Severe errors", "Questions per interview")):
+        a.plot(df["episodes"], df[m], "o-", color=POLICY["dfqi"][1], lw=2, ms=7, label=POLICY["dfqi"][0])
+        a.set_xlabel("Random episodes per scenario used for training"); a.set_title(t)
+        a.set_xticks(df["episodes"]); a.grid(axis="x", color=GRID)
+    ax[0].yaxis.set_major_formatter(PercentFormatter(1.0)); ax[1].yaxis.set_major_locator(plt.MaxNLocator(integer=True))
+    fig.tight_layout(rect=(0, 0, 1, 0.88))
+    h, l = ax[0].get_legend_handles_labels()
+    fig.legend(h, l, loc="upper center", bbox_to_anchor=(0.5, 1.0), fontsize=10)
+    _save(fig, out, "fig8_data_size", note)
+
+
+def fig_hard(plain: dict, hard: dict, out: Path, note=""):
+    """Same policies on plain and on harder (chatty, self-correcting) patients."""
+    keys = [k for k in POLICY if k in hard]
+    if not keys:
+        return
+    fig, ax = plt.subplots(1, 4, figsize=(14, 4.2))
+    x = np.arange(len(keys)); w = 0.38
+    for a, metric, t in zip(ax, ("accuracy", "severe", "unsupported_rate", "questions"),
+                            ("Accuracy", "Severe errors", "Unsupported findings", "Questions per interview")):
+        for j, (d, hatch, alpha) in enumerate(((plain, "", 1.0), (hard, "///", 0.85))):
+            vals = [d[k][metric] if k in d else np.nan for k in keys]
+            bars = a.bar(x + (j - 0.5) * w, vals, w * 0.95, color=[POLICY[k][1] for k in keys], hatch=hatch,
+                         alpha=alpha, edgecolor="white")
+            if metric == "severe":     # counts only; the other values are in hard_patients.csv
+                a.bar_label(bars, ["" if np.isnan(v) else f"{int(v)}" for v in vals], padding=2, fontsize=9)
+        a.set_xticks([]); a.set_title(t)
+        if metric in ("accuracy", "unsupported_rate"):
+            a.yaxis.set_major_formatter(PercentFormatter(1.0, decimals=0))
+        if metric == "accuracy":
+            a.set_ylim(0, 1.05)
+        if metric == "unsupported_rate":
+            a.set_ylim(0, max(0.05, a.get_ylim()[1]))
+        if metric == "severe":
+            a.yaxis.set_major_locator(plt.MaxNLocator(integer=True)); a.set_ylim(0, a.get_ylim()[1] * 1.15 + 0.5)
+    fig.suptitle("Harder patients: chatty answers, distracting numbers, self-corrections", x=0.01, ha="left",
+                 fontweight="bold", fontsize=13.5)
+    fig.tight_layout(rect=(0, 0, 1, 0.78))
+    style = [Patch(facecolor="#8c959f", label="Plain patient"),
+             Patch(facecolor="#8c959f", hatch="///", edgecolor="white", label="Hard patient")]
+    _policy_legend(fig, keys, y=0.92, extra=style)
+    _save(fig, out, "fig9_hard_patients", note)
 
 
 def fig_offline(curves: pd.DataFrame, out: Path, note=""):
@@ -232,6 +314,16 @@ def fig_tokens(ins: pd.DataFrame, out: Path, note=""):
 
 
 # ------------------------------------------------------------------ main ----------------------------
+def pooled(base: Path, prefix: str, folds: int, suffix: str = ""):
+    """One held-out run: the folds of <prefix>_fold<k><suffix> pooled, or None if any fold is missing."""
+    parts = [interview_rows(base, f"{prefix}_fold{k}{suffix}") for k in range(folds)]
+    return None if any(p is None for p in parts) else pd.concat(parts, ignore_index=True)
+
+
+def repeats(base, prefix, folds):
+    return [d for suf in ("", "_r1", "_r2") if (d := pooled(base, prefix, folds, suf)) is not None]
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--labels-dir", default="results_mimic/demo")
@@ -240,6 +332,9 @@ def main():
     p.add_argument("--folds", type=int, default=2)
     a = p.parse_args()
     base = Path(a.labels_dir); out = Path(a.out) if a.out else base / "figures"; out.mkdir(parents=True, exist_ok=True)
+    F = a.folds
+    split = ("Patient-level 2-fold split: every policy is tested on patients it was not trained on. "
+             "35 Demo scenarios, Qwen3-8B.")
 
     table, kpi = record_summary(base, a.record_run)
     if table is not None:
@@ -252,18 +347,59 @@ def main():
     else:
         print(f"skip offline curves: {f} not found")
 
-    ins, held = conversation_tables(
-        base, {"free": "conv_free", "ask_all": "conv_ask_all", "voi": "conv_voi", "dfqi": "conv_dfqi"},
-        {"dfqi": "heldout_distributional_fold{k}", "expected": "heldout_expected_fold{k}",
-         "voi": "heldout_voi_fold{k}"}, a.folds)
+    ins = pd.DataFrame([policy_summary(d, k) for k, r in
+                        {"free": "conv_free", "ask_all": "conv_ask_all", "voi": "conv_voi", "dfqi": "conv_dfqi"}.items()
+                        if (d := interview_rows(base, r)) is not None])
     if len(ins):
         fig_conversation(ins, out, f"{int(ins['n'].max())} Demo scenarios, Qwen3-8B. The learned policy is "
                                    "evaluated in-sample here; held-out results are in fig3.")
         fig_tokens(ins, out); ins.to_csv(out / "conversation_in_sample.csv", index=False)
-    if len(held):
-        fig_heldout(held, out, "Patient-level 2-fold split: every policy is tested on patients it was not trained on. "
-                               "VOI needs no training, so its spread across runs shows the LLM's run-to-run noise.")
-        held.to_csv(out / "conversation_heldout.csv", index=False)
+
+    main_groups = [("dfqi", repeats(base, "heldout_distributional", F)),
+                   ("expected", repeats(base, "heldout_expected", F)), ("voi", repeats(base, "heldout_voi", F))]
+    fig_compare(main_groups, out, "fig3_heldout", "Held-out patients: the barrier removes severe errors", split +
+                " Dots: repeated runs; VOI needs no training, so its spread is the LLM's run-to-run noise.")
+    abl = [("dfqi", repeats(base, "heldout_distributional", F)),
+           ("nobarrier", [d] if (d := pooled(base, "heldout_eps1.0", F)) is not None else []),
+           ("norel", [d] if (d := pooled(base, "heldout_norel", F)) is not None else []),
+           ("expected", repeats(base, "heldout_expected", F))]
+    if any(r for k, r in abl if k in ("nobarrier", "norel")):
+        fig_compare(abl, out, "fig7_ablation", "Ablation: what each part of the learned policy contributes", split)
+
+    def eps_table(prefix_of):
+        rows = []
+        for e in (0.01, 0.05, 0.1, 0.2, 0.5, 1.0):
+            d = pooled(base, prefix_of(e), F)
+            if d is not None:
+                rows.append({"eps": e, **policy_summary(d, "dfqi")})
+        return pd.DataFrame(rows)
+    llm = eps_table(lambda e: "heldout_distributional" if e == 0.05 else f"heldout_eps{e}")
+    scr = eps_table(lambda e: f"scripted_eps{e}")
+    if len(llm) > 1 or len(scr) > 1:
+        fig_eps(llm, scr, out, split + " ε = 0.05 is the default used elsewhere.")
+        pd.concat([llm.assign(patient="llm"), scr.assign(patient="scripted")]).to_csv(out / "eps_sweep.csv", index=False)
+
+    ds = [{"episodes": m, **policy_summary(d, "dfqi")} for m in (1, 2, 3, 5)
+          if (d := pooled(base, "heldout_distributional" if m == 5 else f"heldout_rep{m}", F)) is not None]
+    if len(ds) > 1:
+        fig_datasize(pd.DataFrame(ds), out, split); pd.DataFrame(ds).to_csv(out / "data_size.csv", index=False)
+
+    def summ(d, k):
+        r = policy_summary(d, k); r["unsupported_rate"] = r["unsupported"] / max(r["findings"], 1); return r
+    hard_runs = {"free": interview_rows(base, "hard_free"), "ask_all": interview_rows(base, "hard_ask_all"),
+                 "voi": pooled(base, "heldout_hard_voi", F), "expected": pooled(base, "heldout_hard_expected", F),
+                 "dfqi": pooled(base, "heldout_hard_distributional", F),
+                 "transfer": pooled(base, "heldout_hard_plain", F)}
+    hard = {k: summ(d, k) for k, d in hard_runs.items() if d is not None}
+    if hard:
+        plain_runs = {"free": interview_rows(base, "conv_free"), "ask_all": interview_rows(base, "conv_ask_all"),
+                      "voi": pooled(base, "heldout_voi", F), "expected": pooled(base, "heldout_expected", F),
+                      "dfqi": pooled(base, "heldout_distributional", F),
+                      "transfer": pooled(base, "heldout_distributional", F)}
+        plain = {k: summ(d, k) for k, d in plain_runs.items() if d is not None}
+        fig_hard(plain, hard, out, "35 Demo scenarios, Qwen3-8B; learned policies held-out. 'Trained on plain "
+                                   "patients' is tested on hard patients without retraining (its plain bar = ours).")
+        pd.DataFrame(list(hard.values())).to_csv(out / "hard_patients.csv", index=False)
     print(f"Figures (PNG + PDF) and tables in {out}")
 
 

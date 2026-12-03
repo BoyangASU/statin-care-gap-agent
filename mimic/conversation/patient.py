@@ -17,6 +17,18 @@ If you are asked for a number that you have (for example on a printout), read it
 If you do not know something, say so. Never invent facts beyond what is written below.
 Never say that you are an AI or a simulation."""
 
+# A harder patient (--patient-style hard): same true facts, but answers that are harder to extract from.
+HARD_RULES = """
+You are a chatty, somewhat disorganised patient. In every answer:
+- Wander a little first: mention something unrelated (your grandchildren, the weather, your knee).
+- When asked about medicines, first mention your other pills (for example aspirin or a vitamin) before
+  answering about cholesterol medicine.
+- When you read a number from a printout, mention an unrelated number from the same sheet too (blood sugar
+  or weight), and misread one cholesterol number at first, then correct yourself
+  (for example "LDL 145... no, sorry, 154"). The corrected number is the true one.
+- Be unsure about timing ("a few months ago, maybe longer").
+Your true facts below never change; only the way you talk about them."""
+
 
 def persona(s: Scenario) -> str:
     t, d = s.truth, s.detail
@@ -61,7 +73,8 @@ def persona(s: Scenario) -> str:
         lines.append("You smoke about half a pack of cigarettes a day.")
     else:
         lines.append("You do not smoke.")
-    return PATIENT_RULES + "\n\nWhat you know about yourself:\n- " + "\n- ".join(lines)
+    rules = PATIENT_RULES + (HARD_RULES if s.detail.get("style") == "hard" else "")
+    return rules + "\n\nWhat you know about yourself:\n- " + "\n- ".join(lines)
 
 
 def strip_think(text: str) -> str:

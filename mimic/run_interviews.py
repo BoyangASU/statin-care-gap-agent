@@ -71,6 +71,8 @@ def main():
     p.add_argument("--c-question", type=float, default=0.05)
     p.add_argument("--folds", type=int, default=0, help="with --fold: keep only that patient fold (held-out test)")
     p.add_argument("--fold", type=int)
+    p.add_argument("--patient-style", choices=["plain", "hard"], default="plain",
+                   help="hard: a chatty patient who adds distracting numbers and self-corrections")
     p.add_argument("--run-name")
     p.add_argument("--show", help="print the transcript of this scenario id from an existing run")
     a = p.parse_args()
@@ -94,7 +96,9 @@ def main():
     if a.folds:
         from mimic.conversation.scenarios import fold_of
         scenarios = [s for s in scenarios if fold_of(s.patient_id, a.folds) == a.fold]
-    print(f"{len(scenarios)} scenarios: " + ", ".join(f"{t} {sum(s.kind == t for s in scenarios)}" for t in TYPES))
+    for s in scenarios:
+        s.detail["style"] = a.patient_style
+    print(f"{len(scenarios)} scenarios ({a.patient_style} patients): " + ", ".join(f"{t} {sum(s.kind == t for s in scenarios)}" for t in TYPES))
 
     if a.backend == "scripted":
         def make(i):
