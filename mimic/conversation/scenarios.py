@@ -54,6 +54,11 @@ class Scenario:
         return d
 
 
+def fold_of(patient_or_sid: str, folds: int) -> int:
+    """Patient-level fold (a scenario id is "<kind>-<patient_id>"), for held-out evaluation."""
+    return int(str(patient_or_sid).rsplit("-", 1)[-1]) % folds
+
+
 def facts_from_row(row) -> Facts:
     def val(k):
         v = row[k]

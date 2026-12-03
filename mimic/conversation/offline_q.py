@@ -204,9 +204,15 @@ def main():
     ap.add_argument("--c-question", type=float, default=0.05)
     ap.add_argument("--eps-severe", type=float, default=0.05, help="distributional: barrier on P(severe)")
     ap.add_argument("--iters", type=int, default=10)
+    ap.add_argument("--folds", type=int, default=0,
+                    help="with --fold k: train only on patients outside fold k (test on fold k)")
+    ap.add_argument("--fold", type=int)
     ap.add_argument("--out")
     a = ap.parse_args()
     steps = pd.read_csv(a.steps)
+    if a.folds:
+        from .scenarios import fold_of
+        steps = steps[[fold_of(x, a.folds) != a.fold for x in steps["sid"]]]
     kw = {"eps_severe": a.eps_severe} if a.method == "distributional" else {}
     m = fit(steps, a.c_question, iters=a.iters, method=a.method, **kw)
     out = Path(a.out) if a.out else Path(a.steps).with_name(

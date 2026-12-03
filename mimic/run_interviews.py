@@ -69,6 +69,8 @@ def main():
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--c-question", type=float, default=0.05)
+    p.add_argument("--folds", type=int, default=0, help="with --fold: keep only that patient fold (held-out test)")
+    p.add_argument("--fold", type=int)
     p.add_argument("--run-name")
     p.add_argument("--show", help="print the transcript of this scenario id from an existing run")
     a = p.parse_args()
@@ -89,6 +91,9 @@ def main():
 
     labels = pd.read_csv(Path(a.labels_dir) / "labels.csv", dtype={"patient_id": str})
     scenarios = build(labels, a.n, a.seed)
+    if a.folds:
+        from mimic.conversation.scenarios import fold_of
+        scenarios = [s for s in scenarios if fold_of(s.patient_id, a.folds) == a.fold]
     print(f"{len(scenarios)} scenarios: " + ", ".join(f"{t} {sum(s.kind == t for s in scenarios)}" for t in TYPES))
 
     if a.backend == "scripted":
