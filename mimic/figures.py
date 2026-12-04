@@ -357,7 +357,7 @@ def main():
 
     main_groups = [("dfqi", repeats(base, "heldout_distributional", F)),
                    ("expected", repeats(base, "heldout_expected", F)), ("voi", repeats(base, "heldout_voi", F))]
-    fig_compare(main_groups, out, "fig3_heldout", "Held-out patients: the barrier removes severe errors", split +
+    fig_compare(main_groups, out, "fig3_heldout", "Held-out patients: the risk-aware policy makes no severe errors", split +
                 " Dots: repeated runs; VOI needs no training, so its spread is the LLM's run-to-run noise.")
     abl = [("dfqi", repeats(base, "heldout_distributional", F)),
            ("nobarrier", [d] if (d := pooled(base, "heldout_eps1.0", F)) is not None else []),
