@@ -35,7 +35,7 @@ POLICY = {   # key: (legend name, colour), in legend order
     "free": ("Free LLM interviewer (prototype)", "#9aa0a6"),
     "ask_all": ("Ask every topic", "#e8833a"),
     "voi": ("Value-of-information rule", "#2e9e6a"),
-    "expected": ("Expected-value FQI (no barrier)", "#8c6bd1"),
+    "expected": ("Expected-value FQI (stop check only)", "#8c6bd1"),
     "dfqi": ("Distributional FQI + PCBF (ours)", "#2463d1"),
     "nobarrier": ("Distributional FQI, no barrier (ε = 1)", "#7fa7e8"),
     "norel": ("Ours without the VOI feature (relevant_left)", "#1a3f86"),
