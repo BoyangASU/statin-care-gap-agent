@@ -8,10 +8,15 @@
 #   bash mimic/scripts/conv_seeds_all.sh pack      summary tables + figure, and ~/seeds_results.tgz with every
 #                                                  interviews.jsonl (Demo only, fine to upload to the thread)
 #
-# Options: NSEEDS=10 (seeds 1..NSEEDS), NGPU=3, PHASES="plain hard confirm", WORKERS=16.
+# Options: NSEEDS=10 (seeds 1..NSEEDS), NGPU (default: all visible GPUs), PHASES="plain hard confirm", WORKERS=16.
 CMD=${1:-start}
 NSEEDS=${NSEEDS:-10}
-NGPU=${NGPU:-3}
+# default: one lane per GPU this job can see (same rule as sol_vllm.sh)
+if [ -z "${NGPU:-}" ]; then
+    if [ -n "${CUDA_VISIBLE_DEVICES:-}" ]; then NGPU=$(tr ',' '\n' <<< "$CUDA_VISIBLE_DEVICES" | grep -c .)
+    else NGPU=$(nvidia-smi --query-gpu=index --format=csv,noheader 2>/dev/null | grep -c .); fi
+    [ "$NGPU" -ge 1 ] 2>/dev/null || NGPU=3
+fi
 BASE_PORT=${BASE_PORT:-8001}
 D=~/statin-mimic/results_mimic/demo/interviews/seeds
 PLAIN_RUNS=12   # random, 3 held-out methods x 2 folds, voi, ask_all, free, 2 in-sample
