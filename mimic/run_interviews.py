@@ -76,6 +76,9 @@ def main():
     p.add_argument("--fold", type=int)
     p.add_argument("--patient-style", choices=["plain", "hard"], default="plain",
                    help="hard: a chatty patient who adds distracting numbers and self-corrections")
+    p.add_argument("--confirm", action="store_true",
+                   help="add the 'confirm' action (re-ask a topic whose answer changed the record); "
+                        "use it for the random logs, the learned policy trained on them, and voi_confirm")
     p.add_argument("--run-name")
     p.add_argument("--show", help="print the transcript of this scenario id from an existing run")
     a = p.parse_args()
@@ -104,9 +107,11 @@ def main():
     print(f"{len(scenarios)} scenarios ({a.patient_style} patients): " + ", ".join(f"{t} {sum(s.kind == t for s in scenarios)}" for t in TYPES))
 
     pseed = a.seed if a.policy_seed is None else a.policy_seed
+    if a.policy == "voi_confirm" and not a.confirm:
+        raise SystemExit("--policy voi_confirm needs --confirm")
     if a.backend == "scripted":
         def make(i):
-            return PolicyInterviewer(make_policy(), ScriptedSpeaker(), seed=pseed * 100003 + i), ScriptedPatient()
+            return PolicyInterviewer(make_policy(), ScriptedSpeaker(), seed=pseed * 100003 + i, confirm=a.confirm), ScriptedPatient()
     else:
         from openai import OpenAI
         base = a.base_url or os.environ.get("OPENAI_BASE_URL")
@@ -119,7 +124,8 @@ def main():
             patient = LLMPatient(client, a.patient_model or a.model)
             if a.interviewer == "free":
                 return LLMInterviewer(client, a.model), patient
-            return PolicyInterviewer(make_policy(), LLMSpeaker(client, a.model), seed=pseed * 100003 + i), patient
+            return PolicyInterviewer(make_policy(), LLMSpeaker(client, a.model), seed=pseed * 100003 + i,
+                                    confirm=a.confirm), patient
 
     jobs = [(i, s, r) for i, (s, r) in enumerate((s, r) for s in scenarios for r in range(a.repeats))]
 

@@ -67,3 +67,24 @@ def test_seeds_summary_stats():
     assert t_ci([5.0]) == (5.0, 0.0)
     assert sign_flip_p([0, 0, 0]) == 1.0
     assert abs(sign_flip_p([1.0] * 5) - 2 / 32) < 1e-12      # only all-plus and all-minus are as extreme
+
+
+def test_confirm_action():
+    from mimic.conversation.policy import VOIConfirm
+    scen = build(_labels(), n_per_type=5)
+    rows = [score(s, PolicyInterviewer(VOIConfirm(), ScriptedSpeaker(), confirm=True).interview(s, ScriptedPatient()))
+            for s in scen]
+    assert all(r["correct_after"] for r in rows) and sum(r["confirms"] for r in rows) > 0
+    assert sum(r["conflicts"] for r in rows) == 0          # a deterministic reader always agrees with itself
+    steps = []
+    for rep in range(3):
+        for i, s in enumerate(scen):
+            r = PolicyInterviewer(RandomPolicy(0.2), ScriptedSpeaker(), seed=100 * rep + i, confirm=True).interview(
+                s, ScriptedPatient())
+            sc = score(s, r)
+            steps += [{"sid": sc["sid"], "repeat": rep, "t": t, "action": st["action"], "episode_reward": sc["reward"],
+                       "correct_after": sc["correct_after"], **st["state"]} for t, st in enumerate(r["steps"])]
+    df = pd.DataFrame(steps)
+    assert "confirm" in set(df.action)
+    for method in ("distributional", "expected"):
+        assert "confirm" in fit(df, method=method)["actions"]

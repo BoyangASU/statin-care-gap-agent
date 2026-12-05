@@ -8,7 +8,7 @@
 #   bash mimic/scripts/conv_seeds_all.sh pack      summary tables + figure, and ~/seeds_results.tgz with every
 #                                                  interviews.jsonl (Demo only, fine to upload to the thread)
 #
-# Options: NSEEDS=10 (seeds 1..NSEEDS), NGPU=3, PHASES="plain hard", WORKERS=16.
+# Options: NSEEDS=10 (seeds 1..NSEEDS), NGPU=3, PHASES="plain hard confirm", WORKERS=16.
 CMD=${1:-start}
 NSEEDS=${NSEEDS:-10}
 NGPU=${NGPU:-3}
@@ -16,6 +16,7 @@ BASE_PORT=${BASE_PORT:-8001}
 D=~/statin-mimic/results_mimic/demo/interviews/seeds
 PLAIN_RUNS=12   # random, 3 held-out methods x 2 folds, voi, ask_all, free, 2 in-sample
 HARD_RUNS=10    # hard_random, voi, ask_all, free, transfer x 2, dist x 2, expected x 2
+CONF_RUNS=8     # c_random, c_heldout 3 methods x 2 folds, c_voi_confirm
 
 mkdir -p ~/conv_logs
 case "$CMD" in
@@ -24,18 +25,19 @@ start)
         seeds=""
         for s in $(seq 1 "$NSEEDS"); do [ $(((s - 1) % NGPU)) = "$g" ] && seeds="$seeds $s"; done
         if tmux has-session -t "lane$g" 2>/dev/null; then echo "lane$g is already running."; continue; fi
-        tmux new-session -d -s "lane$g" "PORT=$((BASE_PORT + g)) SEEDS='${seeds# }' PHASES='${PHASES:-plain hard}' \
+        tmux new-session -d -s "lane$g" "PORT=$((BASE_PORT + g)) SEEDS='${seeds# }' PHASES='${PHASES:-plain hard confirm}' \
             WORKERS=${WORKERS:-16} bash ~/statin-mimic/mimic/scripts/conv_seeds.sh 2>&1 | tee -a ~/conv_logs/lane$g.log"
         echo "lane$g: port $((BASE_PORT + g)), seeds${seeds}"
     done
     echo "Watch a lane: tmux attach -t lane0   (leave it with Ctrl+b then d)"
     ;;
 status)
-    printf "%-6s %-14s %-14s\n" seed plain_runs hard_runs
+    printf "%-6s %-12s %-12s %-12s\n" seed plain_runs hard_runs confirm_runs
     for s in $(seq 1 "$NSEEDS"); do
-        p=$(find "$D/s$s" -maxdepth 2 -name summary.json 2>/dev/null | grep -vc '/hard_')
-        h=$(find "$D/s$s" -maxdepth 2 -name summary.json 2>/dev/null | grep -c '/hard_')
-        printf "%-6s %-14s %-14s\n" "$s" "$p/$PLAIN_RUNS" "$h/$HARD_RUNS"
+        all=$(find "$D/s$s" -maxdepth 2 -name summary.json 2>/dev/null)
+        h=$(grep -c '/hard_' <<< "$all"); c=$(grep -c '/c_' <<< "$all"); p=$(grep -vc -e '/hard_' -e '/c_' <<< "$all")
+        [ -z "$all" ] && p=0
+        printf "%-6s %-12s %-12s %-12s\n" "$s" "$p/$PLAIN_RUNS" "$h/$HARD_RUNS" "$c/$CONF_RUNS"
     done
     for g in $(seq 0 $((NGPU - 1))); do
         state=stopped; tmux has-session -t "lane$g" 2>/dev/null && state=running

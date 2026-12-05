@@ -53,6 +53,7 @@ def score(s, result, **costs) -> dict:
         "escalated": bool(result["escalations"]),
         "escalation_expected": s.kind == "intolerance",
         "questions": q,
+        "confirms": result.get("confirms", 0), "conflicts": result.get("conflicts", 0),
         "reward": reward(s.truth_category, after, q, **costs),
         "finished": result["finished"],
         "tokens": result["agent_tokens"] + result["patient_tokens"],
@@ -80,6 +81,7 @@ def summarize(rows: list[dict]) -> tuple[pd.DataFrame, dict]:
         "wrong_changes": int(df.wrong_changes.sum()),
         "unsupported_findings": f"{int(df.unsupported_findings.sum())}/{int(df.findings.sum())}",
         "mean_questions": round(df.questions.mean(), 2),
+        "mean_confirms": round(df.confirms.mean(), 2) if "confirms" in df else 0.0,
         "mean_reward": round(df.reward.mean(), 3),
         "finished": f"{int(df.finished.sum())}/{len(df)}",
     }

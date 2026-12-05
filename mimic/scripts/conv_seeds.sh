@@ -13,10 +13,12 @@
 #                    insample_{dist,expected} (trained on all 35)
 #   hard patients    hard_random, hard_{voi,ask_all,free}, hard_transfer_fold{0,1} (policy from the plain log),
 #                    hard_{dist,expected}_fold{0,1} (trained on the hard log)
-# All plain runs of every seed come first, then the hard runs. Every run is skipped if its summary.json exists,
+#   confirm          (plain patients, with the extra "confirm" action: re-ask a topic whose answer changed the
+#                    record) c_random, c_heldout_{dist,expected,nobarrier}_fold{0,1}, c_voi_confirm
+# All plain runs of every seed come first, then the hard runs, then the confirm runs. Every run is skipped if its summary.json exists,
 # so the script can simply be started again after a disconnect or a crash.
 #
-# Options: PHASES="plain hard" (default) or PHASES=plain; WORKERS=16 parallel interviews per server.
+# Options: PHASES="plain hard confirm" (default) or e.g. PHASES=plain; WORKERS=16 parallel interviews per server.
 # Dry run without a GPU (scripted patient and speaker, no free interviewer, results in interviews/seeds_scripted):
 #   BACKEND=scripted SEEDS="1 2" bash mimic/scripts/conv_seeds.sh
 cd "${REPO:-$HOME/statin-mimic}" || exit 1
@@ -26,7 +28,7 @@ BACKEND=${BACKEND:-openai}
 TAG=seeds; [ "$BACKEND" = scripted ] && TAG=seeds_scripted
 PORT=${PORT:-8001}
 SEEDS=${SEEDS:-"1 2 3 4 5 6 7 8 9 10"}
-PHASES=${PHASES:-"plain hard"}
+PHASES=${PHASES:-"plain hard confirm"}
 WORKERS=${WORKERS:-16}
 URL=http://127.0.0.1:$PORT/v1
 export OPENAI_API_KEY=EMPTY
@@ -114,6 +116,21 @@ hard() {
                 --q-model $H/q_${m}_fold$k.json --folds 2 --fold $k "${h[@]}"
         done
     done
+}
+
+confirm() {
+    local s=$1 C=$D/s$1/c_random
+    run "$s" c_random --policy random --repeats 5 --confirm
+    for k in 0 1; do
+        train $C/q_dist_fold$k.json $C/steps.csv --folds 2 --fold $k
+        train $C/q_expected_fold$k.json $C/steps.csv --folds 2 --fold $k --method expected
+        train $C/q_nobarrier_fold$k.json $C/steps.csv --folds 2 --fold $k --eps-severe 1.0
+        for m in dist expected nobarrier; do
+            [ -s $C/q_${m}_fold$k.json ] && run "$s" c_heldout_${m}_fold$k --policy fqi --confirm \
+                --q-model $C/q_${m}_fold$k.json --folds 2 --fold $k
+        done
+    done
+    run "$s" c_voi_confirm --policy voi_confirm --confirm
 }
 
 echo "Lane on port $PORT, seeds: $SEEDS, phases: $PHASES, $WORKERS parallel interviews. Logs: $LOGDIR"

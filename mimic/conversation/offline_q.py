@@ -33,7 +33,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .policy import ACTIONS, ORDER, state_features
+from .policy import ACTIONS, CONFIRM, ORDER, state_features
 
 META = {"sid", "repeat", "t", "action", "episode_reward", "correct_after"}
 
@@ -43,7 +43,14 @@ def _state_cols(df):
 
 
 def _allowed(row):
-    return [t for t in ORDER if not row[f"asked_{t}"]] + ["stop"]
+    a = [t for t in ORDER if not row[f"asked_{t}"]] + ["stop"]
+    if row.get("confirmable", 0) > 0:          # only in logs recorded with the confirm action
+        a.append(CONFIRM)
+    return a
+
+
+def _actions(df):
+    return ACTIONS + ([CONFIRM] if "confirmable" in df.columns else [])
 
 
 def _xb(X):
@@ -106,21 +113,22 @@ def _prepare(steps, c_question):
 def fit_expected(steps, c_question=0.05, c_severe=20.0, iters=10, l2=1.0) -> dict:
     df, cols, Xs, mu, sd, outcome, is_stop, nxt, allowed_next = _prepare(steps, c_question)
     r = np.where(is_stop, outcome, -c_question)
-    W = {a: np.zeros(Xs.shape[1] + 1) for a in ACTIONS}
+    ACTS = _actions(df)
+    W = {a: np.zeros(Xs.shape[1] + 1) for a in ACTS}
     for _ in range(iters):
-        Q = {a: _xb(Xs) @ W[a] for a in ACTIONS}
+        Q = {a: _xb(Xs) @ W[a] for a in ACTS}
         target = r.astype(float).copy()
         for i, j in enumerate(nxt):
             if j >= 0:
                 target[i] += max(Q[a][j] for a in allowed_next[i])
-        for a in ACTIONS:
+        for a in ACTS:
             m = (df["action"] == a).to_numpy()
             if m.sum() >= 2:
                 W[a] = _ridge(Xs[m], target[m], l2)
     sev = (outcome <= -c_severe + 1e-9).astype(float)[is_stop]
     B = _logistic(Xs[is_stop], sev, l2) if is_stop.sum() >= 2 and sev.any() else None
     return {"kind": "expected", "cols": cols, "mu": mu.tolist(), "sd": sd.tolist(),
-            "W": {a: w.tolist() for a, w in W.items()}, "barrier": None if B is None else B.tolist(),
+            "actions": ACTS, "W": {a: w.tolist() for a, w in W.items()}, "barrier": None if B is None else B.tolist(),
             "n_steps": int(len(df)), "n_episodes": int(len(set(zip(df.sid, df.repeat))))}
 
 
@@ -131,26 +139,27 @@ def fit_distributional(steps, c_question=0.05, c_wrong=5.0, c_severe=20.0, eps_s
     cls = np.where(outcome >= 1 - 1e-9, 0, np.where(outcome <= -c_severe + 1e-9, 2, 1))
     onehot = np.eye(3)[cls]
     acts = df["action"].to_numpy()
+    ACTS = _actions(df)
     d = Xs.shape[1] + 1
-    Bp = {a: np.zeros((d, 3)) for a in ACTIONS}               # outcome distribution per action
-    Wn = {a: np.zeros(d) for a in ACTIONS}                     # expected further questions per action
+    Bp = {a: np.zeros((d, 3)) for a in ACTS}                  # outcome distribution per action
+    Wn = {a: np.zeros(d) for a in ACTS}                        # expected further questions per action
     for _ in range(iters):
-        P = {a: _softmax(_xb(Xs) @ Bp[a]) for a in ACTIONS}
-        Nq = {a: (np.zeros(len(df)) if a == "stop" else np.maximum(_xb(Xs) @ Wn[a], 1.0)) for a in ACTIONS}
+        P = {a: _softmax(_xb(Xs) @ Bp[a]) for a in ACTS}
+        Nq = {a: (np.zeros(len(df)) if a == "stop" else np.maximum(_xb(Xs) @ Wn[a], 1.0)) for a in ACTS}
         tp, tn = onehot.copy(), np.zeros(len(df))
         for i, j in enumerate(nxt):
             if j >= 0:
                 a_star = safe_greedy({a: P[a][j] for a in allowed_next[i]},
                                      {a: Nq[a][j] for a in allowed_next[i]}, R, c_question, eps_severe)
                 tp[i], tn[i] = P[a_star][j], 1.0 + Nq[a_star][j]
-        for a in ACTIONS:
+        for a in ACTS:
             m = acts == a
             if m.sum() >= 2:
                 Bp[a] = _fit_softmax(Xs[m], tp[m], Bp[a], l2)
                 if a != "stop":
                     Wn[a] = _ridge(Xs[m], tn[m], l2)
     return {"kind": "distributional", "cols": cols, "mu": mu.tolist(), "sd": sd.tolist(),
-            "Bp": {a: b.tolist() for a, b in Bp.items()}, "Wn": {a: w.tolist() for a, w in Wn.items()},
+            "actions": ACTS, "Bp": {a: b.tolist() for a, b in Bp.items()}, "Wn": {a: w.tolist() for a, w in Wn.items()},
             "R": R.tolist(), "c_question": c_question, "eps_severe": eps_severe,
             "n_steps": int(len(df)), "n_episodes": int(len(set(zip(df.sid, df.repeat))))}
 
@@ -171,24 +180,30 @@ class LearnedPolicy:
         self.cols, self.mu, self.sd = m["cols"], np.array(m["mu"]), np.array(m["sd"])
         self.eps = eps_severe if eps_severe is not None else m.get("eps_severe", 0.05)
 
-    def _x(self, facts, asked, n_q):
-        s = state_features(facts, asked, n_q)
+    def _x(self, facts, asked, n_q, conf=None):
+        s = state_features(facts, asked, n_q, conf if "confirmable" in self.cols else None)
         return _xb(((np.array([s[c] for c in self.cols], float) - self.mu) / self.sd)[None, :])
 
-    def distribution(self, facts, asked, n_q):
-        """{action: (P(correct, wrong, severe), expected further questions)} for the allowed actions."""
-        x, m = self._x(facts, asked, n_q), self.m
+    def _allowed(self, asked, conf):
         allowed = [t for t in ORDER if t not in asked] + ["stop"]
+        if conf is not None and conf["topic"] is not None and CONFIRM in self.m.get("actions", ACTIONS):
+            allowed.append(CONFIRM)
+        return allowed
+
+    def distribution(self, facts, asked, n_q, conf=None):
+        """{action: (P(correct, wrong, severe), expected further questions)} for the allowed actions."""
+        x, m = self._x(facts, asked, n_q, conf), self.m
+        allowed = self._allowed(asked, conf)
         return {a: (_softmax(x @ np.array(m["Bp"][a]))[0],
                     0.0 if a == "stop" else max(float((x @ np.array(m["Wn"][a]))[0]), 1.0)) for a in allowed}
 
-    def act(self, facts, asked, n_q, rng):
+    def act(self, facts, asked, n_q, rng, conf=None):
         if self.kind == "distributional":
-            dist = self.distribution(facts, asked, n_q)
+            dist = self.distribution(facts, asked, n_q, conf)
             return safe_greedy({a: p for a, (p, _) in dist.items()}, {a: n for a, (_, n) in dist.items()},
                                np.array(self.m["R"]), self.m["c_question"], self.eps)
-        x, m = self._x(facts, asked, n_q), self.m
-        allowed = [t for t in ORDER if t not in asked] + ["stop"]
+        x, m = self._x(facts, asked, n_q, conf), self.m
+        allowed = self._allowed(asked, conf)
         q = {a: float((x @ np.array(m["W"][a]))[0]) for a in allowed}
         best = max(q, key=q.get)
         if best == "stop" and m.get("barrier") is not None and len(allowed) > 1:

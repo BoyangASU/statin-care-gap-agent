@@ -31,6 +31,12 @@ SETTINGS = {
         "dfqi": ["heldout_dist_fold0", "heldout_dist_fold1"],
     },
     "plain_insample": {"expected": ["insample_expected"], "dfqi": ["insample_dist"]},
+    "confirm_heldout": {   # plain patients, with the confirm action
+        "voi_confirm": ["c_voi_confirm"],
+        "expected": ["c_heldout_expected_fold0", "c_heldout_expected_fold1"],
+        "nobarrier": ["c_heldout_nobarrier_fold0", "c_heldout_nobarrier_fold1"],
+        "dfqi": ["c_heldout_dist_fold0", "c_heldout_dist_fold1"],
+    },
     "hard_heldout": {
         "free": ["hard_free"], "ask_all": ["hard_ask_all"], "voi": ["hard_voi"],
         "expected": ["hard_expected_fold0", "hard_expected_fold1"],
@@ -216,7 +222,8 @@ def main():
     if bs.empty:
         raise SystemExit(f"no finished seed runs under {base}")
     sm = summarize(bs)
-    pr = paired(bs, {"plain_heldout": "dfqi", "plain_insample": "dfqi", "hard_heldout": "dfqi"})
+    pr = paired(bs, {"plain_heldout": "dfqi", "plain_insample": "dfqi", "hard_heldout": "dfqi",
+                     "confirm_heldout": "dfqi"})
     bs.to_csv(base / "by_seed.csv", index=False); sm.to_csv(base / "summary.csv", index=False)
     pr.to_csv(base / "paired.csv", index=False)
     md = markdown(sm, pr)
