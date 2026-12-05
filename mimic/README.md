@@ -116,6 +116,22 @@ python -m mimic.run_agent --db data/mimic_demo.duckdb --labels-dir results_mimic
 python -m mimic.evaluate --labels-dir results_mimic/demo --run qwen_k3 --bootstrap 2000
 ```
 
+### Repeated runs on a Sol GPU node (several A100s): seeds and confidence intervals
+
+```bash
+# on the GPU node (e.g. sg046), inside tmux
+cd ~/statin-mimic
+bash mimic/scripts/sol_vllm.sh start          # one Qwen3-8B server per GPU, 127.0.0.1:8001, 8002, ...
+bash mimic/scripts/conv_seeds_all.sh start    # 10 seeds split over the GPUs, one tmux "lane" per GPU
+bash mimic/scripts/conv_seeds_all.sh status   # progress; safe to start again after a crash (finished runs are kept)
+bash mimic/scripts/conv_seeds_all.sh pack     # tables + fig12_seeds + ~/seeds_results.tgz (with interviews.jsonl)
+bash mimic/scripts/sol_vllm.sh stop           # free the GPUs
+```
+
+A seed is a new random-exploration log, new learned policies and a new LLM run of every method on the same
+35 scenarios (`run_interviews --policy-seed`; `--seed` would change the scenarios). Summary:
+`python -m mimic.conversation.seeds_summary`. Dry run on CPU: `BACKEND=scripted SEEDS="1 2" bash mimic/scripts/conv_seeds.sh`.
+
 ### With a rented GPU (Thunder Compute), MIMIC-IV Demo only
 
 Code, data and results stay on Sol; the rented machine only serves Qwen. Credentialed MIMIC-IV

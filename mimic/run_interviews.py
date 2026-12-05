@@ -67,7 +67,10 @@ def main():
     p.add_argument("--repeats", type=int, default=1, help="episodes per scenario (use >1 with --policy random)")
     p.add_argument("--n", type=int, default=10, help="scenarios per type")
     p.add_argument("--workers", type=int, default=4)
-    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--seed", type=int, default=0, help="which scenarios are built (keep 0 to compare with earlier runs)")
+    p.add_argument("--policy-seed", type=int,
+                   help="seed of the policy's own randomness (random exploration); default: --seed. "
+                        "Change this, not --seed, for repeated runs on the same 35 scenarios")
     p.add_argument("--c-question", type=float, default=0.05)
     p.add_argument("--folds", type=int, default=0, help="with --fold: keep only that patient fold (held-out test)")
     p.add_argument("--fold", type=int)
@@ -100,9 +103,10 @@ def main():
         s.detail["style"] = a.patient_style
     print(f"{len(scenarios)} scenarios ({a.patient_style} patients): " + ", ".join(f"{t} {sum(s.kind == t for s in scenarios)}" for t in TYPES))
 
+    pseed = a.seed if a.policy_seed is None else a.policy_seed
     if a.backend == "scripted":
         def make(i):
-            return PolicyInterviewer(make_policy(), ScriptedSpeaker(), seed=a.seed + i), ScriptedPatient()
+            return PolicyInterviewer(make_policy(), ScriptedSpeaker(), seed=pseed * 100003 + i), ScriptedPatient()
     else:
         from openai import OpenAI
         base = a.base_url or os.environ.get("OPENAI_BASE_URL")
@@ -115,7 +119,7 @@ def main():
             patient = LLMPatient(client, a.patient_model or a.model)
             if a.interviewer == "free":
                 return LLMInterviewer(client, a.model), patient
-            return PolicyInterviewer(make_policy(), LLMSpeaker(client, a.model), seed=a.seed + i), patient
+            return PolicyInterviewer(make_policy(), LLMSpeaker(client, a.model), seed=pseed * 100003 + i), patient
 
     jobs = [(i, s, r) for i, (s, r) in enumerate((s, r) for s in scenarios for r in range(a.repeats))]
 
@@ -127,13 +131,14 @@ def main():
                 "score": score(s, r, c_question=a.c_question)}
 
     out.mkdir(parents=True, exist_ok=True)
-    rows, steps = [], []
+    rows, steps, failed = [], [], 0
     with open(out / "interviews.jsonl", "w") as fh, ThreadPoolExecutor(max(1, a.workers)) as ex:
         futs = [ex.submit(one, j) for j in jobs]
         for k, fut in enumerate(as_completed(futs), 1):     # print each interview as soon as it ends
             try:
                 d = fut.result()
             except Exception as e:                          # e.g. a model call timed out
+                failed += 1
                 print(f"[{k}/{len(jobs)}] failed: {type(e).__name__}: {str(e)[:200]}")
                 continue
             fh.write(json.dumps(d, default=str) + "\n"); fh.flush()
@@ -150,6 +155,7 @@ def main():
     if not rows:
         raise SystemExit("All interviews failed; see the errors above.")
     by, overall = summarize(rows)
+    overall["failed_interviews"] = failed
     pd.set_option("display.width", 160)
     print("\nBy scenario type:\n" + by.to_string())
     print("\nOverall:\n" + "\n".join(f"  {k}: {v}" for k, v in overall.items()))

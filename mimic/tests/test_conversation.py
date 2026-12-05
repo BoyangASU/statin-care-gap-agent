@@ -58,3 +58,12 @@ def test_offline_q_learns_from_random_logs(tmp_path):
         rows = _run(LearnedPolicy(path), scen)
         assert all(r["steps"][-1]["action"] == "stop" for _, r, _ in rows)
         assert sum(sc["severe_after"] for _, _, sc in rows) == 0
+
+
+def test_seeds_summary_stats():
+    from mimic.conversation.seeds_summary import sign_flip_p, t_ci
+    m, h = t_ci([1.0, 2.0, 3.0])
+    assert m == 2.0 and abs(h - 4.303 * 1.0 / 3 ** 0.5) < 1e-9
+    assert t_ci([5.0]) == (5.0, 0.0)
+    assert sign_flip_p([0, 0, 0]) == 1.0
+    assert abs(sign_flip_p([1.0] * 5) - 2 / 32) < 1e-12      # only all-plus and all-minus are as extreme

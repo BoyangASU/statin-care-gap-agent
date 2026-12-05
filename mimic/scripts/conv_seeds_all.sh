@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Run ON the Sol GPU node, after sol_vllm.sh start. Splits the seeds over the GPUs, one tmux session
+# (lane0, lane1, ...) per vLLM server, each running conv_seeds.sh for its seeds.
+#
+#   bash mimic/scripts/conv_seeds_all.sh start     start the lanes (a lane already running is left alone)
+#   bash mimic/scripts/conv_seeds_all.sh status    finished runs per seed, and the last line of each lane
+#   bash mimic/scripts/conv_seeds_all.sh stop      stop the lanes (vLLM keeps running; start again to resume)
+#   bash mimic/scripts/conv_seeds_all.sh pack      summary tables + figure, and ~/seeds_results.tgz with every
+#                                                  interviews.jsonl (Demo only, fine to upload to the thread)
+#
+# Options: NSEEDS=10 (seeds 1..NSEEDS), NGPU=3, PHASES="plain hard", WORKERS=16.
+CMD=${1:-start}
+NSEEDS=${NSEEDS:-10}
+NGPU=${NGPU:-3}
+BASE_PORT=${BASE_PORT:-8001}
+D=~/statin-mimic/results_mimic/demo/interviews/seeds
+PLAIN_RUNS=12   # random, 3 held-out methods x 2 folds, voi, ask_all, free, 2 in-sample
+HARD_RUNS=10    # hard_random, voi, ask_all, free, transfer x 2, dist x 2, expected x 2
+
+mkdir -p ~/conv_logs
+case "$CMD" in
+start)
+    for g in $(seq 0 $((NGPU - 1))); do
+        seeds=""
+        for s in $(seq 1 "$NSEEDS"); do [ $(((s - 1) % NGPU)) = "$g" ] && seeds="$seeds $s"; done
+        if tmux has-session -t "lane$g" 2>/dev/null; then echo "lane$g is already running."; continue; fi
+        tmux new-session -d -s "lane$g" "PORT=$((BASE_PORT + g)) SEEDS='${seeds# }' PHASES='${PHASES:-plain hard}' \
+            WORKERS=${WORKERS:-16} bash ~/statin-mimic/mimic/scripts/conv_seeds.sh 2>&1 | tee -a ~/conv_logs/lane$g.log"
+        echo "lane$g: port $((BASE_PORT + g)), seeds${seeds}"
+    done
+    echo "Watch a lane: tmux attach -t lane0   (leave it with Ctrl+b then d)"
+    ;;
+status)
+    printf "%-6s %-14s %-14s\n" seed plain_runs hard_runs
+    for s in $(seq 1 "$NSEEDS"); do
+        p=$(find "$D/s$s" -maxdepth 2 -name summary.json 2>/dev/null | grep -vc '/hard_')
+        h=$(find "$D/s$s" -maxdepth 2 -name summary.json 2>/dev/null | grep -c '/hard_')
+        printf "%-6s %-14s %-14s\n" "$s" "$p/$PLAIN_RUNS" "$h/$HARD_RUNS"
+    done
+    for g in $(seq 0 $((NGPU - 1))); do
+        state=stopped; tmux has-session -t "lane$g" 2>/dev/null && state=running
+        echo "lane$g ($state): $(grep -E '^(===|---|!!!)' ~/conv_logs/lane$g.log 2>/dev/null | tail -1)"
+    done
+    ;;
+stop)
+    for g in $(seq 0 $((NGPU - 1))); do tmux kill-session -t "lane$g" 2>/dev/null && echo "stopped lane$g"; done
+    pkill -u "$USER" -f "mimic.run_interviews" 2>/dev/null || true
+    ;;
+pack)
+    cd ~/statin-mimic || exit 1
+    # shellcheck disable=SC1091
+    source "/scratch/$USER/venvs/statin/bin/activate"
+    python -m mimic.conversation.seeds_summary --labels-dir results_mimic/demo | tail -40
+    tar czf ~/seeds_results.tgz -C results_mimic/demo/interviews seeds
+    ls -lh ~/seeds_results.tgz
+    ;;
+*)
+    echo "usage: bash mimic/scripts/conv_seeds_all.sh start|status|stop|pack"; exit 1 ;;
+esac
