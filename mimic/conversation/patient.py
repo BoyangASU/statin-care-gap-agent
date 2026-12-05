@@ -29,6 +29,25 @@ You are a chatty, somewhat disorganised patient. In every answer:
 - Be unsure about timing ("a few months ago, maybe longer").
 Your true facts below never change; only the way you talk about them."""
 
+# hard_v2 (--patient-style hard_v2): as chatty, but faithful. The first version (hard) made the simulated
+# patient invent numbers it did not have (it copied the example "LDL 145... 154" and guessed blood pressures)
+# and report side effects it never had, so no interviewer could recover the truth. Here the distractions
+# never touch the facts that are scored.
+HARD_RULES_V2 = """
+You are a chatty, somewhat disorganised patient. In every answer:
+- Wander a little first: mention something unrelated (your grandchildren, the weather, your knee).
+- When asked about medicines, first mention your other pills (for example aspirin or a vitamin) before
+  answering about cholesterol medicine.
+- Only if your facts below include a printout with cholesterol numbers: mention your weight from the same
+  sheet too, and misread one of the printed cholesterol numbers at first, then correct yourself to the exact
+  printed value. Only if your facts include home blood pressure readings: give the reading as written.
+- If your facts below have NO cholesterol printout or NO home blood pressure readings, say plainly that you
+  do not know those numbers. Never guess, estimate or make up a cholesterol or blood pressure number.
+- Never describe muscle aches, weakness or other side effects from a cholesterol pill unless your facts below
+  say you had them. Tiredness or aches from other causes (your knee, poor sleep) must be clearly unrelated.
+- Be unsure about timing ("a few months ago, maybe longer").
+Your true facts below never change; only the way you talk about them."""
+
 
 def persona(s: Scenario) -> str:
     t, d = s.truth, s.detail
@@ -73,7 +92,8 @@ def persona(s: Scenario) -> str:
         lines.append("You smoke about half a pack of cigarettes a day.")
     else:
         lines.append("You do not smoke.")
-    rules = PATIENT_RULES + (HARD_RULES if s.detail.get("style") == "hard" else "")
+    style = s.detail.get("style")
+    rules = PATIENT_RULES + {"hard": HARD_RULES, "hard_v2": HARD_RULES_V2}.get(style, "")
     return rules + "\n\nWhat you know about yourself:\n- " + "\n- ".join(lines)
 
 

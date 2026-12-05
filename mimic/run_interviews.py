@@ -74,7 +74,7 @@ def main():
     p.add_argument("--c-question", type=float, default=0.05)
     p.add_argument("--folds", type=int, default=0, help="with --fold: keep only that patient fold (held-out test)")
     p.add_argument("--fold", type=int)
-    p.add_argument("--patient-style", choices=["plain", "hard"], default="plain",
+    p.add_argument("--patient-style", choices=["plain", "hard", "hard_v2"], default="plain",
                    help="hard: a chatty patient who adds distracting numbers and self-corrections")
     p.add_argument("--confirm", action="store_true",
                    help="add the 'confirm' action (re-ask a topic whose answer changed the record); "

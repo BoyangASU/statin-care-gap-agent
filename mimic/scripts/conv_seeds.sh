@@ -13,6 +13,8 @@
 #                    insample_{dist,expected} (trained on all 35)
 #   hard patients    hard_random, hard_{voi,ask_all,free}, hard_transfer_fold{0,1} (policy from the plain log),
 #                    hard_{dist,expected}_fold{0,1} (trained on the hard log)
+#   hard2            (not in the default PHASES) the same as hard with the faithful harder patient
+#                    (--patient-style hard_v2, which never invents numbers or side effects): hard2_*
 #   confirm          (plain patients, with the extra "confirm" action: re-ask a topic whose answer changed the
 #                    record) c_random, c_heldout_{dist,expected,nobarrier}_fold{0,1}, c_voi_confirm
 # All plain runs of every seed come first, then the hard runs, then the confirm runs. Every run is skipped if its summary.json exists,
@@ -99,23 +101,27 @@ plain() {
     done
 }
 
-hard() {
-    local s=$1 R=$D/s$1/random H=$D/s$1/hard_random
-    local h=(--patient-style hard)
-    run "$s" hard_random --policy random --repeats 5 "${h[@]}"
-    run "$s" hard_voi --policy voi "${h[@]}"
-    run "$s" hard_ask_all --policy ask_all "${h[@]}"
-    run "$s" hard_free --interviewer free "${h[@]}"
+hard() {          # hard SEED [STYLE PREFIX]: harder simulated patients (default: the paper's "hard" style)
+    local s=$1 style=${2:-hard} p=${3:-hard} R=$D/s$1/random
+    local H=$D/s$1/${p}_random h=(--patient-style "$style")
+    run "$s" ${p}_random --policy random --repeats 5 "${h[@]}"
+    run "$s" ${p}_voi --policy voi "${h[@]}"
+    run "$s" ${p}_ask_all --policy ask_all "${h[@]}"
+    run "$s" ${p}_free --interviewer free "${h[@]}"
     for k in 0 1; do
-        [ -s $R/q_dist_fold$k.json ] && run "$s" hard_transfer_fold$k --policy fqi \
+        [ -s $R/q_dist_fold$k.json ] && run "$s" ${p}_transfer_fold$k --policy fqi \
             --q-model $R/q_dist_fold$k.json --folds 2 --fold $k "${h[@]}"
         train $H/q_dist_fold$k.json $H/steps.csv --folds 2 --fold $k
         train $H/q_expected_fold$k.json $H/steps.csv --folds 2 --fold $k --method expected
         for m in dist expected; do
-            [ -s $H/q_${m}_fold$k.json ] && run "$s" hard_${m}_fold$k --policy fqi \
+            [ -s $H/q_${m}_fold$k.json ] && run "$s" ${p}_${m}_fold$k --policy fqi \
                 --q-model $H/q_${m}_fold$k.json --folds 2 --fold $k "${h[@]}"
         done
     done
+}
+
+hard2() {         # the faithful harder patient (patient.HARD_RULES_V2): runs hard2_*
+    hard "$1" hard_v2 hard2
 }
 
 confirm() {

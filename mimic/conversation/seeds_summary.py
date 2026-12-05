@@ -37,6 +37,12 @@ SETTINGS = {
         "nobarrier": ["c_heldout_nobarrier_fold0", "c_heldout_nobarrier_fold1"],
         "dfqi": ["c_heldout_dist_fold0", "c_heldout_dist_fold1"],
     },
+    "hard2_heldout": {   # faithful harder patient (patient.HARD_RULES_V2)
+        "free": ["hard2_free"], "ask_all": ["hard2_ask_all"], "voi": ["hard2_voi"],
+        "expected": ["hard2_expected_fold0", "hard2_expected_fold1"],
+        "transfer": ["hard2_transfer_fold0", "hard2_transfer_fold1"],
+        "dfqi": ["hard2_dist_fold0", "hard2_dist_fold1"],
+    },
     "hard_heldout": {
         "free": ["hard_free"], "ask_all": ["hard_ask_all"], "voi": ["hard_voi"],
         "expected": ["hard_expected_fold0", "hard_expected_fold1"],
@@ -180,7 +186,7 @@ def figure(bs: pd.DataFrame, sm: pd.DataFrame, out: Path):
     from matplotlib.ticker import PercentFormatter
 
     from mimic.figures import INK, POLICY, _policy_legend, _save, plt
-    settings = [s for s in ("plain_heldout", "hard_heldout") if s in set(sm.setting)]
+    settings = [s for s in ("plain_heldout", "hard_heldout", "hard2_heldout") if s in set(sm.setting)]
     if not settings:
         return
     cols = [("accuracy", "Accuracy", True), ("severe", "Severe errors per 35 interviews", False),
@@ -200,7 +206,7 @@ def figure(bs: pd.DataFrame, sm: pd.DataFrame, out: Path):
                 v = bs[(bs.setting == setting) & (bs.method == k)][c].to_numpy()
                 a.scatter(x + np.linspace(-0.15, 0.15, len(v)), v, s=13, color=INK, zorder=4, alpha=0.75)
             a.set_xticks(range(len(order)), [""] * len(order)); a.tick_params(axis="x", length=0)
-            a.set_title(f"{title}\n{'plain' if setting.startswith('plain') else 'harder'} patients, held-out "
+            a.set_title(f"{title}\n{ {'plain_heldout': 'plain', 'hard_heldout': 'harder', 'hard2_heldout': 'harder (faithful)'}[setting] } patients, held-out "
                         f"({_seeds(g)})")
             if pct:
                 a.yaxis.set_major_formatter(PercentFormatter(1.0, decimals=0)); a.set_ylim(0, 1.05)
@@ -223,7 +229,7 @@ def main():
         raise SystemExit(f"no finished seed runs under {base}")
     sm = summarize(bs)
     pr = paired(bs, {"plain_heldout": "dfqi", "plain_insample": "dfqi", "hard_heldout": "dfqi",
-                     "confirm_heldout": "dfqi"})
+                     "confirm_heldout": "dfqi", "hard2_heldout": "dfqi"})
     bs.to_csv(base / "by_seed.csv", index=False); sm.to_csv(base / "summary.csv", index=False)
     pr.to_csv(base / "paired.csv", index=False)
     md = markdown(sm, pr)

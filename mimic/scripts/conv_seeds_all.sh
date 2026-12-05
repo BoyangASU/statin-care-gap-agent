@@ -22,6 +22,7 @@ D=~/statin-mimic/results_mimic/demo/interviews/seeds
 PLAIN_RUNS=12   # random, 3 held-out methods x 2 folds, voi, ask_all, free, 2 in-sample
 HARD_RUNS=10    # hard_random, voi, ask_all, free, transfer x 2, dist x 2, expected x 2
 CONF_RUNS=8     # c_random, c_heldout 3 methods x 2 folds, c_voi_confirm
+HARD2_RUNS=10   # as HARD_RUNS, faithful harder patient (PHASES=hard2)
 
 mkdir -p ~/conv_logs
 case "$CMD" in
@@ -37,12 +38,13 @@ start)
     echo "Watch a lane: tmux attach -t lane0   (leave it with Ctrl+b then d)"
     ;;
 status)
-    printf "%-6s %-12s %-12s %-12s\n" seed plain_runs hard_runs confirm_runs
+    printf "%-6s %-12s %-12s %-12s %-12s\n" seed plain_runs hard_runs confirm_runs hard2_runs
     for s in $(seq 1 "$NSEEDS"); do
         all=$(find "$D/s$s" -maxdepth 2 -name summary.json 2>/dev/null)
-        h=$(grep -c '/hard_' <<< "$all"); c=$(grep -c '/c_' <<< "$all"); p=$(grep -vc -e '/hard_' -e '/c_' <<< "$all")
+        h=$(grep -c '/hard_' <<< "$all"); c=$(grep -c '/c_' <<< "$all"); h2=$(grep -c '/hard2_' <<< "$all")
+        p=$(grep -vc -e '/hard_' -e '/c_' -e '/hard2_' <<< "$all")
         [ -z "$all" ] && p=0
-        printf "%-6s %-12s %-12s %-12s\n" "$s" "$p/$PLAIN_RUNS" "$h/$HARD_RUNS" "$c/$CONF_RUNS"
+        printf "%-6s %-12s %-12s %-12s %-12s\n" "$s" "$p/$PLAIN_RUNS" "$h/$HARD_RUNS" "$c/$CONF_RUNS" "$h2/$HARD2_RUNS"
     done
     for g in $(seq 0 $((NGPU - 1))); do
         state=stopped; tmux has-session -t "lane$g" 2>/dev/null && state=running
