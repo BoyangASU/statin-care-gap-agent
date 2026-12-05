@@ -14,17 +14,16 @@ A wrong answer can come from the interviewer (asking badly, misreading) or from 
 from __future__ import annotations
 
 import json
-import re
 import sys
 from pathlib import Path
 
 import pandas as pd
 
-NUM = re.compile(r"(?<![\d.])(\d{2,3})(?![\d.])")
+from .patient import health_numbers
 
 
-def _nums(text, lo, hi):
-    return [int(x) for x in NUM.findall(text) if lo <= int(x) <= hi]
+def _nums(text, lo, hi):      # same number rule as the hard_v2 patient's own check (units such as "pounds" skipped)
+    return [x for x in health_numbers(text) if lo <= x <= hi]
 
 
 def audit_interview(d: dict, show: bool = False) -> dict:

@@ -133,11 +133,13 @@ def main():
         i, s, rep = job
         agent, patient = make(i)
         r = agent.interview(s, patient)
+        r["patient_rejected"] = getattr(patient, "rejected", 0)     # hard_v2: replies resampled for invented numbers
+        r["patient_fallbacks"] = getattr(patient, "fallbacks", 0)
         return {"scenario": s.to_dict(), "repeat": rep, "result": r,
                 "score": score(s, r, c_question=a.c_question)}
 
     out.mkdir(parents=True, exist_ok=True)
-    rows, steps, failed = [], [], 0
+    rows, steps, failed, rejected, fallbacks = [], [], 0, [], []
     with open(out / "interviews.jsonl", "w") as fh, ThreadPoolExecutor(max(1, a.workers)) as ex:
         futs = [ex.submit(one, j) for j in jobs]
         for k, fut in enumerate(as_completed(futs), 1):     # print each interview as soon as it ends
@@ -154,6 +156,7 @@ def main():
                   f"r={sc['reward']:+.2f} {'ESC ' if sc['escalated'] else ''}"
                   f"{'unsupported=' + str(sc['unsupported_findings']) if sc['unsupported_findings'] else ''}")
             rows.append(sc)
+            rejected.append(d["result"].get("patient_rejected", 0)); fallbacks.append(d["result"].get("patient_fallbacks", 0))
             for t, st in enumerate(d["result"].get("steps", [])):
                 steps.append({"sid": sc["sid"], "repeat": d["repeat"], "t": t, "action": st["action"],
                               "episode_reward": sc["reward"], "correct_after": sc["correct_after"], **st["state"]})
@@ -162,6 +165,8 @@ def main():
         raise SystemExit("All interviews failed; see the errors above.")
     by, overall = summarize(rows)
     overall["failed_interviews"] = failed
+    overall["patient_replies_resampled"] = sum(d_rej for d_rej in rejected)
+    overall["patient_fallback_replies"] = sum(fb for fb in fallbacks)
     pd.set_option("display.width", 160)
     print("\nBy scenario type:\n" + by.to_string())
     print("\nOverall:\n" + "\n".join(f"  {k}: {v}" for k, v in overall.items()))

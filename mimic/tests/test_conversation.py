@@ -88,3 +88,30 @@ def test_confirm_action():
     assert "confirm" in set(df.action)
     for method in ("distributional", "expected"):
         assert "confirm" in fit(df, method=method)["actions"]
+
+
+def test_hard_v2_patient_resamples_invented_numbers():
+    from types import SimpleNamespace as NS
+
+    from mimic.conversation.patient import LLMPatient, health_numbers, persona
+
+    class Fake:   # returns the scripted replies in order
+        def __init__(self, replies):
+            self.replies = list(replies)
+            self.chat = NS(completions=NS(create=self.create))
+
+        def create(self, **kw):
+            return NS(usage=None, choices=[NS(message=NS(content=self.replies.pop(0)))])
+
+    assert health_numbers("around 140, then 200. I weigh 150 pounds and take 81 mg") == [140, 200]
+    s = next(x for x in build(_labels(), n_per_type=5) if x.kind == "control")
+    s.detail["style"] = "hard_v2"
+    assert "Nobody ever told you your cholesterol numbers" in persona(s)
+    p = LLMPatient(Fake(["My top number was about 140.", "Oh, I don't know those numbers."]), "m")
+    p.start(s)
+    assert p.reply("What is your blood pressure?") == "Oh, I don't know those numbers." and p.rejected == 1
+    p = LLMPatient(Fake(["about 140"] * 4), "m"); p.start(s)
+    assert "don't know" in p.reply("BP?") and p.fallbacks == 1
+    s.detail["style"] = "plain"                                  # plain patients are never resampled
+    p = LLMPatient(Fake(["about 140"]), "m"); p.start(s)
+    assert p.reply("BP?") == "about 140" and p.rejected == 0

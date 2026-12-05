@@ -34,7 +34,7 @@ Your true facts below never change; only the way you talk about them."""
 # and report side effects it never had, so no interviewer could recover the truth. Here the distractions
 # never touch the facts that are scored.
 HARD_RULES_V2 = """
-You are a chatty, somewhat disorganised patient. In every answer:
+You are a chatty patient who likes to talk. In every answer:
 - Wander a little first: mention something unrelated (your grandchildren, the weather, your knee).
 - When asked about medicines, first mention your other pills (for example aspirin or a vitamin) before
   answering about cholesterol medicine.
@@ -46,7 +46,29 @@ You are a chatty, somewhat disorganised patient. In every answer:
 - Never describe muscle aches, weakness or other side effects from a cholesterol pill unless your facts below
   say you had them. Tiredness or aches from other causes (your knee, poor sleep) must be clearly unrelated.
 - Be unsure about timing ("a few months ago, maybe longer").
+The ONLY health numbers you may ever say are the ones written in your facts below. If a number is not
+written there, you do not know it: say so, without guessing.
 Your true facts below never change; only the way you talk about them."""
+
+UNITS = re.compile(r"^\s*(pounds|lbs?|mg|milligrams?|years?|yrs?|months?|weeks?|days?|minutes?|%|percent|kg)\b", re.I)
+NUM = re.compile(r"(?<![\d.])(\d{2,3})(?!\d|\.\d)")
+
+
+def health_numbers(text: str) -> list[int]:
+    """Numbers that could be read as a cholesterol or blood-pressure value (40-400, not followed by a unit)."""
+    return [int(m.group(1)) for m in NUM.finditer(text)
+            if 40 <= int(m.group(1)) <= 400 and not UNITS.match(text[m.end():])]
+
+
+def allowed_numbers(s: Scenario):
+    """The health numbers the persona may say: None = any (it has a lab printout and may misread it first)."""
+    miss = s.detail.get("missing", []) if s.kind == "outside_labs" else []
+    if any(k in miss for k in ("ldl", "total_chol", "hdl")):
+        return None
+    ok = {int(s.truth.age)}
+    if "sbp" in miss:
+        ok |= {int(round(s.truth.sbp)), 80}
+    return ok
 
 
 def persona(s: Scenario) -> str:
@@ -85,6 +107,10 @@ def persona(s: Scenario) -> str:
     else:
         lines.append("You have not had any cholesterol test outside the hospital. You do not check your blood "
                      "pressure at home and do not remember the numbers.")
+    if s.detail.get("style") == "hard_v2" and allowed_numbers(s) is not None:
+        lines.append("Nobody ever told you your cholesterol numbers, not even in the hospital"
+                     + ("." if s.kind == "outside_labs" and "sbp" in d.get("missing", [])
+                        else ", and you never heard your blood pressure numbers."))
     if s.kind == "now_smoker":
         lines.append(f"You quit smoking years ago but started again about {d['months_ago']} months ago, "
                      "about half a pack a day.")
@@ -102,22 +128,42 @@ def strip_think(text: str) -> str:
 
 
 class LLMPatient:
-    def __init__(self, client, model, temperature=0.7):
-        self.client, self.model, self.temperature = client, model, temperature
-        self.tokens = 0
+    """LLM patient actor. For the hard_v2 style, a reply that states a health number the persona does not have
+    is sampled again (up to 3 times, with a reminder); if it still invents one, a plain "I don't know the
+    numbers" is used. `rejected` counts the resampled replies (report it: it measures simulator fidelity)."""
+
+    def __init__(self, client, model, temperature=0.7, max_retries=3):
+        self.client, self.model, self.temperature, self.max_retries = client, model, temperature, max_retries
+        self.tokens, self.rejected, self.fallbacks = 0, 0, 0
 
     def start(self, scenario: Scenario):
         self.messages = [{"role": "system", "content": persona(scenario)}]
+        self.allowed = allowed_numbers(scenario) if scenario.detail.get("style") == "hard_v2" else None
 
-    def reply(self, question: str) -> str:
-        self.messages.append({"role": "user", "content": question})
+    def _sample(self, messages):
         extra = {} if self.temperature is None else {"temperature": self.temperature}
         r = self.client.chat.completions.create(
-            model=self.model, messages=self.messages, max_tokens=300,
+            model=self.model, messages=messages, max_tokens=300,
             extra_body={"chat_template_kwargs": {"enable_thinking": False}}, **extra)
         if r.usage:
             self.tokens += r.usage.total_tokens
-        text = strip_think(r.choices[0].message.content)
+        return strip_think(r.choices[0].message.content)
+
+    def _invented(self, text):
+        return self.allowed is not None and any(n not in self.allowed for n in health_numbers(text))
+
+    def reply(self, question: str) -> str:
+        self.messages.append({"role": "user", "content": question})
+        text = self._sample(self.messages)
+        tries = 0
+        while self._invented(text) and tries < self.max_retries:
+            self.rejected += 1; tries += 1
+            text = self._sample(self.messages + [{"role": "system", "content":
+                "Reminder: you do not know any cholesterol or blood pressure number that is not written in your "
+                "facts. Answer again, in character, and say you don't know those numbers instead of guessing."}])
+        if self._invented(text):
+            self.fallbacks += 1
+            text = "Oh, I really don't know those numbers, sorry. Nobody ever told me."
         self.messages.append({"role": "assistant", "content": text})
         return text
 
