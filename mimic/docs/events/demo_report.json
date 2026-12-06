@@ -1,0 +1,177 @@
+{
+  "db": "/tmp/mimic_demo.duckdb",
+  "cohort": {
+    "patients": 93,
+    "states": 254,
+    "transitions": 154,
+    "ascvd_events": 8,
+    "deaths": 23,
+    "censored_chains": 69,
+    "states_with_complete_return": 94,
+    "share_statin_action": 0.38188976377952755
+  },
+  "train": {
+    "patients": 55,
+    "states": 126,
+    "transitions": 68,
+    "ascvd_events": 4,
+    "deaths": 11,
+    "censored_chains": 43,
+    "states_with_complete_return": 40,
+    "share_statin_action": 0.4523809523809524
+  },
+  "val": {
+    "patients": 19,
+    "states": 74,
+    "transitions": 52,
+    "ascvd_events": 3,
+    "deaths": 7,
+    "censored_chains": 12,
+    "states_with_complete_return": 32,
+    "share_statin_action": 0.36486486486486486
+  },
+  "test": {
+    "patients": 19,
+    "states": 54,
+    "transitions": 34,
+    "ascvd_events": 1,
+    "deaths": 5,
+    "censored_chains": 14,
+    "states_with_complete_return": 22,
+    "share_statin_action": 0.24074074074074073
+  },
+  "methods": {
+    "pcbf": {
+      "test_states": 54,
+      "test_states_known_1y": 25,
+      "test_ascvd_1y_events": 1,
+      "brier": 0.059836,
+      "ece": 0.146,
+      "obs_over_pred": 0.29850746268656714,
+      "c_index_ascvd": 0.5188679245283019,
+      "care_gap_candidates": 37,
+      "untreated_risk_1y": {
+        "mean": 0.13864864864864862,
+        "p50": 0.125,
+        "p90": 0.25699999999999995
+      },
+      "barrier_alert_rate": {
+        "0.05": 0.8378378378378378,
+        "0.1": 0.6486486486486487,
+        "0.15": 0.40540540540540543,
+        "0.2": 0.24324324324324326
+      },
+      "best_val": 0.3074192307692308
+    },
+    "pcbf_lam0": {
+      "test_states": 54,
+      "test_states_known_1y": 25,
+      "test_ascvd_1y_events": 1,
+      "brier": 0.059836,
+      "ece": 0.146,
+      "obs_over_pred": 0.29850746268656714,
+      "c_index_ascvd": 0.5188679245283019,
+      "care_gap_candidates": 37,
+      "untreated_risk_1y": {
+        "mean": 0.13864864864864862,
+        "p50": 0.125,
+        "p90": 0.25699999999999995
+      },
+      "barrier_alert_rate": {
+        "0.05": 0.8378378378378378,
+        "0.1": 0.6486486486486487,
+        "0.15": 0.40540540540540543,
+        "0.2": 0.24324324324324326
+      },
+      "best_val": 0.3072557692307692
+    },
+    "pcbf_nocens": {
+      "test_states": 54,
+      "test_states_known_1y": 25,
+      "test_ascvd_1y_events": 1,
+      "brier": 0.059836,
+      "ece": 0.146,
+      "obs_over_pred": 0.29850746268656714,
+      "c_index_ascvd": 0.5188679245283019,
+      "care_gap_candidates": 37,
+      "untreated_risk_1y": {
+        "mean": 0.13864864864864862,
+        "p50": 0.125,
+        "p90": 0.25699999999999995
+      },
+      "barrier_alert_rate": {
+        "0.05": 0.8378378378378378,
+        "0.1": 0.6486486486486487,
+        "0.15": 0.40540540540540543,
+        "0.2": 0.24324324324324326
+      },
+      "best_val": 0.3074192307692308
+    },
+    "expected_td": {
+      "test_states": 54,
+      "test_states_known_1y": 25,
+      "test_ascvd_1y_events": 1,
+      "brier": 0.049131,
+      "ece": 0.13299999999999998,
+      "obs_over_pred": 0.36968576709796674,
+      "c_index_ascvd": 0.0,
+      "care_gap_candidates": 37,
+      "untreated_risk_1y": {
+        "mean": 0.09932432432432432,
+        "p50": 0.1,
+        "p90": 0.125
+      },
+      "barrier_alert_rate": {
+        "0.05": 1.0,
+        "0.1": 0.4594594594594595,
+        "0.15": 0.0,
+        "0.2": 0.0
+      },
+      "best_val": 0.31923269230769236
+    },
+    "mc_flow": {
+      "test_states": 54,
+      "test_states_known_1y": 25,
+      "test_ascvd_1y_events": 1,
+      "brier": 0.099122,
+      "ece": 0.20919999999999997,
+      "obs_over_pred": 0.2320185614849188,
+      "c_index_ascvd": 0.3018867924528302,
+      "care_gap_candidates": 37,
+      "untreated_risk_1y": {
+        "mean": 0.08689189189189189,
+        "p50": 0.03,
+        "p90": 0.2659999999999998
+      },
+      "barrier_alert_rate": {
+        "0.05": 0.3783783783783784,
+        "0.1": 0.24324324324324326,
+        "0.15": 0.1891891891891892,
+        "0.2": 0.13513513513513514
+      },
+      "best_val": 0.34974615384615393
+    },
+    "dt_hazard": {
+      "test_states": 54,
+      "test_states_known_1y": 25,
+      "test_ascvd_1y_events": 1,
+      "brier": 0.09305000000000002,
+      "ece": 0.20839999999999997,
+      "obs_over_pred": 0.2074688796680498,
+      "c_index_ascvd": 0.6698113207547169,
+      "care_gap_candidates": 37,
+      "untreated_risk_1y": {
+        "mean": 0.10337837837837839,
+        "p50": 0.03,
+        "p90": 0.299
+      },
+      "barrier_alert_rate": {
+        "0.05": 0.3783783783783784,
+        "0.1": 0.35135135135135137,
+        "0.15": 0.1891891891891892,
+        "0.2": 0.1891891891891892
+      },
+      "best_val": 0.37959038461538464
+    }
+  }
+}
