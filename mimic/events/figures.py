@@ -68,8 +68,9 @@ def fig_accuracy(df: pd.DataFrame, out: Path):
             if col == "brier":
                 o = sub[sub["method"] == "oracle"].groupby("censor_max")[col].mean()
                 ax.plot(o.index, o.values, color="#555555", linestyle="--", linewidth=1.5, label="Oracle risk")
+            ax.set_yscale("log")   # the complete-case baseline would otherwise flatten the rest
             ax.set_xlabel("max follow-up per patient (years); smaller = more censoring")
-            ax.set_ylabel(lab)
+            ax.set_ylabel(lab + "\n(log scale)")
             ax.set_xticks(sorted(sub["censor_max"].unique()))
             if i == 0:
                 ax.set_title(MARKER_TITLE.get(ms, f"marker sd {ms:g}"), fontsize=11)
