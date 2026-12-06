@@ -13,6 +13,9 @@
 #                    insample_{dist,expected} (trained on all 35)
 #   hard patients    hard_random, hard_{voi,ask_all,free}, hard_transfer_fold{0,1} (policy from the plain log),
 #                    hard_{dist,expected}_fold{0,1} (trained on the hard log)
+#   datasize         (not in the default PHASES) random20 log (20 episodes per scenario), policy trained on the
+#                    first 2, 5, 10, 20 episodes per scenario: ds_rep{2,5,10,20}_fold{0,1}
+#   eps              (not in the default PHASES) barrier sweep eps 0.01, 0.2, 0.5: heldout_eps*_fold{0,1}
 #   hard2            (not in the default PHASES) the same as hard with the faithful harder patient
 #                    (--patient-style hard_v2, which never invents numbers or side effects): hard2_*
 #   confirm          (plain patients, with the extra "confirm" action: re-ask a topic whose answer changed the
@@ -137,6 +140,29 @@ confirm() {
         done
     done
     run "$s" c_voi_confirm --policy voi_confirm --confirm
+}
+
+datasize() {      # does the learned policy close the gap to VOI with more exploration data?
+    local s=$1 R=$D/s$1/random20
+    run "$s" random20 --policy random --repeats 20
+    for m in 2 5 10 20; do
+        for k in 0 1; do
+            train $R/q_rep${m}_fold$k.json $R/steps.csv --folds 2 --fold $k --max-repeat $m
+            [ -s $R/q_rep${m}_fold$k.json ] && run "$s" ds_rep${m}_fold$k --policy fqi \
+                --q-model $R/q_rep${m}_fold$k.json --folds 2 --fold $k
+        done
+    done
+}
+
+eps() {           # PCBF barrier sweep on the main random log (eps 0.05 = heldout_dist, 1.0 = heldout_nobarrier)
+    local s=$1 R=$D/s$1/random
+    for e in 0.01 0.2 0.5; do
+        for k in 0 1; do
+            train $R/q_eps${e}_fold$k.json $R/steps.csv --folds 2 --fold $k --eps-severe $e
+            [ -s $R/q_eps${e}_fold$k.json ] && run "$s" heldout_eps${e}_fold$k --policy fqi \
+                --q-model $R/q_eps${e}_fold$k.json --folds 2 --fold $k
+        done
+    done
 }
 
 echo "Lane on port $PORT, seeds: $SEEDS, phases: $PHASES, $WORKERS parallel interviews. Logs: $LOGDIR"

@@ -37,6 +37,15 @@ SETTINGS = {
         "nobarrier": ["c_heldout_nobarrier_fold0", "c_heldout_nobarrier_fold1"],
         "dfqi": ["c_heldout_dist_fold0", "c_heldout_dist_fold1"],
     },
+    "datasize": {        # policy trained on the first R random episodes per scenario (log of 20 per scenario)
+        **{f"rep{m}": [f"ds_rep{m}_fold0", f"ds_rep{m}_fold1"] for m in (2, 5, 10, 20)},
+        "voi": ["voi"],
+    },
+    "eps_sweep": {
+        **{f"eps{e}": [f"heldout_eps{e}_fold0", f"heldout_eps{e}_fold1"] for e in ("0.01", "0.2", "0.5")},
+        "eps0.05": ["heldout_dist_fold0", "heldout_dist_fold1"],
+        "eps1.0": ["heldout_nobarrier_fold0", "heldout_nobarrier_fold1"],
+    },
     "hard2_heldout": {   # faithful harder patient (patient.HARD_RULES_V2)
         "free": ["hard2_free"], "ask_all": ["hard2_ask_all"], "voi": ["hard2_voi"],
         "expected": ["hard2_expected_fold0", "hard2_expected_fold1"],
@@ -229,7 +238,8 @@ def main():
         raise SystemExit(f"no finished seed runs under {base}")
     sm = summarize(bs)
     pr = paired(bs, {"plain_heldout": "dfqi", "plain_insample": "dfqi", "hard_heldout": "dfqi",
-                     "confirm_heldout": "dfqi", "hard2_heldout": "dfqi"})
+                     "confirm_heldout": "dfqi", "hard2_heldout": "dfqi", "datasize": "rep20",
+                     "eps_sweep": "eps0.05"})
     bs.to_csv(base / "by_seed.csv", index=False); sm.to_csv(base / "summary.csv", index=False)
     pr.to_csv(base / "paired.csv", index=False)
     md = markdown(sm, pr)
