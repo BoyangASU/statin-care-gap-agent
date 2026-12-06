@@ -38,7 +38,7 @@ SETTINGS = {
         "dfqi": ["c_heldout_dist_fold0", "c_heldout_dist_fold1"],
     },
     "datasize": {        # policy trained on the first R random episodes per scenario (log of 20 per scenario)
-        **{f"rep{m}": [f"ds_rep{m}_fold0", f"ds_rep{m}_fold1"] for m in (2, 5, 10, 20)},
+        **{f"rep{m}": [f"ds_rep{m}_fold0", f"ds_rep{m}_fold1"] for m in (2, 5, 10, 20, 30, 50)},
         "voi": ["voi"],
     },
     "eps_sweep": {
