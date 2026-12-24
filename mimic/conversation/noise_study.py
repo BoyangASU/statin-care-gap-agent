@@ -35,6 +35,7 @@ from .offline_q import LearnedPolicy, fit
 from .patient import ScriptedPatient
 from .policy import TOPICS, AskAll, PolicyInterviewer, RandomPolicy, ScriptedSpeaker, VOI
 from .scenarios import build, fold_of
+from mimic.datasets import default_labels_dir
 
 RANGES = {"ldl": (70, 200), "total_chol": (150, 280), "hdl": (30, 70), "sbp": (110, 170)}
 
@@ -132,7 +133,7 @@ MAIN = {"ask_all": ("rule", AskAll), "voi": ("rule", VOI),
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--labels-dir", default="results_mimic/demo")
+    ap.add_argument("--labels-dir", default=default_labels_dir())
     ap.add_argument("--seeds", type=int, default=20)
     ap.add_argument("--log-repeats", type=int, default=5, help="random episodes per scenario")
     ap.add_argument("--eval-repeats", type=int, default=3, help="test episodes per scenario")

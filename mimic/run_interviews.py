@@ -34,6 +34,7 @@ from mimic.conversation.interviewer import LLMInterviewer
 from mimic.conversation.patient import LLMPatient, ScriptedPatient
 from mimic.conversation.policy import POLICIES, LLMSpeaker, PolicyInterviewer, ScriptedSpeaker
 from mimic.conversation.scenarios import TYPES, build
+from mimic.datasets import check_remote, default_labels_dir, dir_is_credentialed
 
 
 def show(out: Path, sid: str):
@@ -53,7 +54,7 @@ def show(out: Path, sid: str):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("--labels-dir", default="results_mimic/demo")
+    p.add_argument("--labels-dir", default=default_labels_dir(), help="default from MIMIC_DATASET")
     p.add_argument("--backend", choices=["openai", "scripted"], default="openai")
     p.add_argument("--base-url", help="local OpenAI-compatible server, e.g. http://localhost:8000/v1")
     p.add_argument("--allow-remote", action="store_true", help="only for the public Demo")
@@ -97,6 +98,8 @@ def main():
             return LearnedPolicy(a.q_model, a.eps_severe)
         return POLICIES[a.policy](a.p_stop) if a.policy == "random" else POLICIES[a.policy]()
 
+    credentialed = dir_is_credentialed(a.labels_dir)
+    check_remote(a.allow_remote, credentialed)
     labels = pd.read_csv(Path(a.labels_dir) / "labels.csv", dtype={"patient_id": str})
     scenarios = build(labels, a.n, a.seed)
     if a.folds:
@@ -147,14 +150,23 @@ def main():
                 d = fut.result()
             except Exception as e:                          # e.g. a model call timed out
                 failed += 1
-                print(f"[{k}/{len(jobs)}] failed: {type(e).__name__}: {str(e)[:200]}")
+                if credentialed:                            # the message may quote record content
+                    with open(out / "errors.log", "a") as eh:
+                        eh.write(f"{type(e).__name__}: {e}\n")
+                    print(f"[{k}/{len(jobs)}] failed: {type(e).__name__} (details in errors.log)")
+                else:
+                    print(f"[{k}/{len(jobs)}] failed: {type(e).__name__}: {str(e)[:200]}")
                 continue
             fh.write(json.dumps(d, default=str) + "\n"); fh.flush()
             sc = d["score"]
-            print(f"[{k}/{len(jobs)}] {sc['sid']:<16} {sc['kind']:<15} {sc['record_category']:>17} -> "
-                  f"{sc['after_category']:<17} truth {sc['truth_category']:<17} q={sc['questions']} "
-                  f"r={sc['reward']:+.2f} {'ESC ' if sc['escalated'] else ''}"
-                  f"{'unsupported=' + str(sc['unsupported_findings']) if sc['unsupported_findings'] else ''}")
+            if credentialed:                                # no patient ids or categories on screen
+                if k % 10 == 0 or k == len(jobs):
+                    print(f"[{k}/{len(jobs)}] interviews finished ({failed} failed)", flush=True)
+            else:
+                print(f"[{k}/{len(jobs)}] {sc['sid']:<16} {sc['kind']:<15} {sc['record_category']:>17} -> "
+                      f"{sc['after_category']:<17} truth {sc['truth_category']:<17} q={sc['questions']} "
+                      f"r={sc['reward']:+.2f} {'ESC ' if sc['escalated'] else ''}"
+                      f"{'unsupported=' + str(sc['unsupported_findings']) if sc['unsupported_findings'] else ''}")
             rows.append(sc)
             rejected.append(d["result"].get("patient_rejected", 0)); fallbacks.append(d["result"].get("patient_fallbacks", 0))
             for t, st in enumerate(d["result"].get("steps", [])):
@@ -175,6 +187,8 @@ def main():
         pd.DataFrame(steps).to_csv(out / "steps.csv", index=False)
     print(f"\nSaved to {out}. Show a transcript: python -m mimic.run_interviews --labels-dir {a.labels_dir} "
           f"--run-name {name} --show <scenario id>")
+    if credentialed:
+        print("Transcripts are credentialed MIMIC-IV: read them on Sol only, never paste them into an external service.")
 
 
 if __name__ == "__main__":

@@ -34,6 +34,7 @@ from .offline_q import fit
 from .patient import ScriptedPatient
 from .policy import VOI, PolicyInterviewer, RandomPolicy, VOIConfirm
 from .scenarios import build, fold_of
+from mimic.datasets import default_labels_dir
 
 METHODS = {   # name: (kind, rule class | (method, eps), confirm action available)
     "voi": ("rule", VOI, False),
@@ -132,7 +133,7 @@ def figure(df: pd.DataFrame, eps: pd.DataFrame, out: Path):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--labels-dir", default="results_mimic/demo")
+    ap.add_argument("--labels-dir", default=default_labels_dir())
     ap.add_argument("--seeds", type=int, default=30)
     ap.add_argument("--log-repeats", type=int, default=5)
     ap.add_argument("--eval-repeats", type=int, default=3)

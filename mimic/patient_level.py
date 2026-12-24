@@ -33,6 +33,7 @@ from mimic import codes as C
 from mimic.describe import build_admission_table, _md_table
 
 from mimic.guideline import Facts, classify, CATEGORIES  # the prototype's rules, unchanged
+from mimic.datasets import default_db, default_out_dir
 
 LAB = {k: ", ".join(str(i) for i in v) for k, v in C.LAB_ITEMS.items()}
 PLAUSIBLE = {"ldl": (10, 600), "total_chol": (50, 1000), "hdl": (5, 200), "sbp": (60, 300)}
@@ -226,8 +227,8 @@ def summarize(rows: list[dict], lookback_label: str) -> tuple[str, dict]:
 
 def main():
     ap = argparse.ArgumentParser(description="Patient-level statin screening stats on MIMIC-IV")
-    ap.add_argument("--db", default="data/mimic_demo.duckdb")
-    ap.add_argument("--out-dir", default="results_mimic/patient_level")
+    ap.add_argument("--db", default=default_db())
+    ap.add_argument("--out-dir", default=default_out_dir("patient_level"))
     ap.add_argument("--lookbacks", default="365,1095,all",
                     help="comma list of lookback windows in days for labs/BP; 'all' = no limit")
     args = ap.parse_args()

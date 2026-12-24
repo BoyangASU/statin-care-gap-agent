@@ -7,7 +7,7 @@
 # What one seed s means: a NEW random-exploration log (random policy, 5 episodes per scenario, policy seed s),
 # NEW learned policies trained on it, and a NEW LLM run of every method (temperature 0.7). The 35 Demo
 # scenarios and the 2 patient folds stay the same as in the paper. Per seed, under
-# results_mimic/demo/interviews/seeds/s<s>/:
+# <labels dir>/interviews/seeds/s<s>/ (results_mimic/demo, or results_mimic/full with MIMIC_DATASET=full):
 #   plain patients   random (training log), heldout_{dist,expected,nobarrier}_fold{0,1} (trained on the other
 #                    fold), voi, ask_all, free (no training, run on all 35 = the same as pooling the 2 folds),
 #                    insample_{dist,expected} (trained on all 35)
@@ -38,9 +38,12 @@ PHASES=${PHASES:-"plain hard confirm"}
 WORKERS=${WORKERS:-16}
 URL=http://127.0.0.1:$PORT/v1
 export OPENAI_API_KEY=EMPTY
-L=results_mimic/demo
+# MIMIC_DATASET=full: scenarios from the full MIMIC-IV labels (results_mimic/full); LABELS_DIR overrides.
+L=${LABELS_DIR:-$(python -c "from mimic.datasets import default_labels_dir as d; print(d())")}
+[ -f "$L/labels.csv" ] || { echo "No $L/labels.csv; build it first: python -m mimic.build_labels"; exit 1; }
 D=$L/interviews/$TAG
 LOGDIR=~/conv_logs/$TAG
+[ "${MIMIC_DATASET:-demo}" = demo ] || LOGDIR=~/conv_logs/${MIMIC_DATASET}_$TAG
 mkdir -p "$D" "$LOGDIR"
 
 healthy() { [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "127.0.0.1:$PORT/health")" = "200" ]; }

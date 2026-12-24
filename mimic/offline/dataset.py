@@ -26,6 +26,7 @@ import pandas as pd
 
 from mimic import codes as C
 from mimic.guideline import Facts, classify
+from mimic.datasets import default_labels_dir
 
 FACTS = ["on_statin", "statin_intolerance", "ascvd", "diabetes", "smoker", "bp_treated", "hypertension",
          "ldl", "total_chol", "hdl", "sbp"]
@@ -174,7 +175,7 @@ def build(decisions: list[dict], labels: pd.DataFrame, k: int | None = None,
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--labels-dir", default="results_mimic/demo")
+    ap.add_argument("--labels-dir", default=default_labels_dir())
     ap.add_argument("--run", required=True)
     ap.add_argument("--k", type=int, help="use only the first k samples of each patient")
     ap.add_argument("--c-wrong", type=float, default=5.0)

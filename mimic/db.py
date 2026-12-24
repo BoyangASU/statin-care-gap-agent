@@ -16,16 +16,27 @@ Notes on MIMIC-IV conventions that matter downstream:
 - `labevents.hadm_id` is NULL for outpatient labs, so labs should be joined by
   subject_id and charttime window, not by hadm_id.
 
+Large tables are stored sorted by the key the agent's tools filter on (subject_id for labs and
+blood pressure, hadm_id for orders, eMAR and diagnoses), so DuckDB's min/max zone maps skip
+almost every row group when one patient is read. On the full MIMIC-IV, run it on a compute node
+(mimic/scripts/full_build.sbatch): labevents alone is ~160 million rows.
+
 Usage (from the repository root):
     python -m mimic.db --hosp-dir /scratch/$USER/mimic-iv-demo/hosp --db data/mimic_demo.duckdb
+    python -m mimic.db --hosp-dir ~/data/mimic/physionet.org/files/mimiciv/3.1/hosp \
+        --db /scratch/$USER/mimic/mimic_iv.duckdb --memory-limit 100GB --threads 16
 """
 from __future__ import annotations
 
 import argparse
+import csv
+import gzip
 import time
 from pathlib import Path
 
 import duckdb
+
+from mimic.datasets import default_db
 
 # Column type overrides per table. Columns not listed are auto-detected.
 # Timestamps are listed explicitly so a sniffing mistake cannot turn them into text.
@@ -75,6 +86,17 @@ TABLES: dict[str, dict[str, str]] = {
     "drgcodes": {"subject_id": "BIGINT", "hadm_id": "BIGINT", "drg_type": "VARCHAR",
                  "drg_code": "VARCHAR", "description": "VARCHAR"},
 }
+# Physical sort order: the columns the per-patient queries filter on.
+SORT_KEYS = {
+    "labevents": "subject_id, charttime",
+    "omr": "subject_id, chartdate",
+    "prescriptions": "hadm_id, starttime",
+    "pharmacy": "hadm_id, starttime",
+    "emar": "hadm_id, charttime",
+    "diagnoses_icd": "hadm_id, seq_num",
+    "procedures_icd": "hadm_id, seq_num",
+    "admissions": "subject_id, admittime",
+}
 # Large tables that are not needed for the statin task; load only on request.
 OPTIONAL_TABLES = ("emar_detail", "poe", "poe_detail", "microbiologyevents",
                    "hcpcsevents", "d_hcpcs", "provider")
@@ -108,11 +130,26 @@ def _resolve_hosp_dir(path: str | Path) -> Path:
     return p
 
 
-def _load_sql(path: Path, types: dict[str, str]) -> str:
-    type_map = "{" + ", ".join(f"'{k}': '{v}'" for k, v in types.items()) + "}"
-    # header + explicit types; everything else sniffed from a large sample.
-    return (f"SELECT * FROM read_csv('{path.as_posix()}', header=true, "
-            f"types={type_map}, sample_size=100000)")
+def _header(path: Path) -> list[str]:
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt", newline="") as fh:
+        return next(csv.reader(fh))
+
+
+def _load_sql(path: Path, types: dict[str, str], order_by: str | None = None) -> str:
+    # Every column gets a declared type: the listed ones as given, the rest as VARCHAR. Type
+    # sniffing on a sample is not safe on the full MIMIC-IV (pharmacy.fill_quantity looks like
+    # an integer for 300,000 rows, then holds "q12h").
+    full = {c: types.get(c, "VARCHAR") for c in _header(path)}
+    missing = [c for c in types if c not in full]
+    if missing:
+        raise ValueError(f"{path.name}: expected columns not in the file header: {missing}")
+    type_map = "{" + ", ".join(f"'{k}': '{v}'" for k, v in full.items()) + "}"
+    # ICD codes are trimmed while reading (an UPDATE afterwards would rewrite the whole table).
+    select = "SELECT * REPLACE (trim(icd_code) AS icd_code)" if "icd_code" in types else "SELECT *"
+    sql = (f"{select} FROM read_csv('{path.as_posix()}', header=true, columns={type_map}, "
+           f"auto_detect=false, delim=',', quote='\"', escape='\"')")
+    return sql + (f" ORDER BY {order_by}" if order_by else "")
 
 
 ADMISSIONS_X = """
@@ -127,19 +164,24 @@ FROM admissions a JOIN patients p USING (subject_id)
 
 
 def build_database(hosp_dir: str | Path, db_path: str | Path,
-                   extra_tables: tuple[str, ...] = ()) -> dict:
+                   extra_tables: tuple[str, ...] = (), memory_limit: str | None = None,
+                   threads: int | None = None, temp_dir: str | None = None) -> dict:
     """Load MIMIC-IV hosp CSVs into a DuckDB file. Returns row counts per table."""
     hosp = _resolve_hosp_dir(hosp_dir)
     db_path = Path(db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect(str(db_path))
+    if memory_limit:
+        con.execute(f"SET memory_limit = '{memory_limit}'")
+    if threads:
+        con.execute(f"SET threads = {int(threads)}")
+    con.execute(f"SET temp_directory = '{temp_dir or str(db_path) + '.tmp'}'")
     counts: dict[str, int] = {}
     todo = list(TABLES.items()) + [(t, {}) for t in extra_tables]
     for name, types in todo:
         t0 = time.time()
-        con.execute(f"CREATE OR REPLACE TABLE {name} AS {_load_sql(_csv_path(hosp, name), types)}")
-        if "icd_code" in types:
-            con.execute(f"UPDATE {name} SET icd_code = trim(icd_code)")
+        con.execute(f"CREATE OR REPLACE TABLE {name} AS "
+                    f"{_load_sql(_csv_path(hosp, name), types, SORT_KEYS.get(name))}")
         counts[name] = con.execute(f"SELECT count(*) FROM {name}").fetchone()[0]
         print(f"  {name:<18} {counts[name]:>12,} rows  ({time.time() - t0:.1f}s)", flush=True)
     for table, cols in INDEXES.items():
@@ -171,12 +213,17 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--hosp-dir", required=True,
                     help="folder with MIMIC-IV hosp *.csv.gz (or its parent)")
-    ap.add_argument("--db", default="data/mimic_demo.duckdb", help="output DuckDB file")
+    ap.add_argument("--db", default=default_db(), help="output DuckDB file (default from MIMIC_DATASET)")
     ap.add_argument("--extra", nargs="*", default=[], choices=OPTIONAL_TABLES,
                     help="also load these optional tables")
+    ap.add_argument("--memory-limit", help="DuckDB memory limit, e.g. 100GB (full MIMIC-IV)")
+    ap.add_argument("--threads", type=int, help="DuckDB threads (default: all cores)")
+    ap.add_argument("--temp-dir", help="spill folder for large sorts (default: <db>.tmp)")
     args = ap.parse_args()
     print(f"Loading {args.hosp_dir} -> {args.db}")
-    counts = build_database(args.hosp_dir, args.db, tuple(args.extra))
+    counts = build_database(args.hosp_dir, args.db, tuple(args.extra), args.memory_limit,
+                            args.threads, args.temp_dir)
+    Path(args.db).chmod(0o600)          # owner only: the full MIMIC-IV is credentialed data
     with connect(args.db) as con:
         problems = check_schema(con)
         n_adm, n_pat = con.execute(

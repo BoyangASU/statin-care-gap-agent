@@ -22,6 +22,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from mimic.datasets import default_labels_dir
+
 # setting -> method -> runs pooled into one evaluation of all 35 scenarios
 SETTINGS = {
     "plain_heldout": {
@@ -229,7 +231,7 @@ def figure(bs: pd.DataFrame, sm: pd.DataFrame, out: Path):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--labels-dir", default="results_mimic/demo")
+    ap.add_argument("--labels-dir", default=default_labels_dir())
     ap.add_argument("--tag", default="seeds", help="seeds_scripted for the dry run without a GPU")
     a = ap.parse_args()
     base = Path(a.labels_dir) / "interviews" / a.tag

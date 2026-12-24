@@ -13,11 +13,12 @@ from pathlib import Path
 import pandas as pd
 
 from mimic import evaluation as ev
+from mimic.datasets import default_labels_dir
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("--labels-dir", default="results_mimic/demo")
+    p.add_argument("--labels-dir", default=default_labels_dir())
     p.add_argument("--run", required=True, help="folder name under <labels-dir>/runs/")
     p.add_argument("--bootstrap", type=int, default=0)
     a = p.parse_args()

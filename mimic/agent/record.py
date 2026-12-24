@@ -206,14 +206,14 @@ class MimicRecord:
 def _dx_any(rec: MimicRecord, spec, index_only=False) -> list[str]:
     where = "d.hadm_id = ?" if index_only else f"d.hadm_id IN ({rec._visible_admissions_sql()})"
     params = [rec.index_hadm_id] if index_only else [rec.subject_id, rec.index_admit]
-    rows = rec._q(f"SELECT DISTINCT icd_code FROM diagnoses_icd d WHERE {where} AND {C.icd_sql(spec, 'd.icd_code', 'd.icd_version')}",
+    rows = rec._q(f"SELECT DISTINCT icd_code FROM diagnoses_icd d WHERE {where} AND {C.icd_sql(spec, 'd.icd_code', 'd.icd_version')} ORDER BY icd_code",
                   params)
     return [r["icd_code"] for r in rows]
 
 
 def _px_any(rec: MimicRecord, spec) -> list[str]:
     rows = rec._q(f"SELECT DISTINCT icd_code FROM procedures_icd p WHERE p.hadm_id IN ({rec._visible_admissions_sql()}) "
-                  f"AND {C.icd_sql(spec, 'p.icd_code', 'p.icd_version')}", [rec.subject_id, rec.index_admit])
+                  f"AND {C.icd_sql(spec, 'p.icd_code', 'p.icd_version')} ORDER BY icd_code", [rec.subject_id, rec.index_admit])
     return [r["icd_code"] for r in rows]
 
 

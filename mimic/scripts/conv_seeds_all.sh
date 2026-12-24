@@ -18,7 +18,13 @@ if [ -z "${NGPU:-}" ]; then
     [ "$NGPU" -ge 1 ] 2>/dev/null || NGPU=3
 fi
 BASE_PORT=${BASE_PORT:-8001}
-D=~/statin-mimic/results_mimic/demo/interviews/seeds
+# MIMIC_DATASET=full: the full MIMIC-IV scenarios (results_mimic/full); LABELS_DIR overrides the folder.
+DS=${MIMIC_DATASET:-demo}
+# shellcheck disable=SC1091
+[ -f "/scratch/$USER/venvs/statin/bin/activate" ] && source "/scratch/$USER/venvs/statin/bin/activate"
+L=${LABELS_DIR:-$(cd ~/statin-mimic && python -c "from mimic.datasets import default_labels_dir as d; print(d())")}
+D=~/statin-mimic/$L/interviews/seeds
+case "$L" in /*) D=$L/interviews/seeds ;; esac
 PLAIN_RUNS=12   # random, 3 held-out methods x 2 folds, voi, ask_all, free, 2 in-sample
 HARD_RUNS=10    # hard_random, voi, ask_all, free, transfer x 2, dist x 2, expected x 2
 CONF_RUNS=8     # c_random, c_heldout 3 methods x 2 folds, c_voi_confirm
@@ -33,7 +39,7 @@ start)
         seeds=""
         for s in $(seq 1 "$NSEEDS"); do [ $(((s - 1) % NGPU)) = "$g" ] && seeds="$seeds $s"; done
         if tmux has-session -t "lane$g" 2>/dev/null; then echo "lane$g is already running."; continue; fi
-        tmux new-session -d -s "lane$g" "PORT=$((BASE_PORT + g)) SEEDS='${seeds# }' PHASES='${PHASES:-plain hard confirm}' \
+        tmux new-session -d -s "lane$g" "MIMIC_DATASET=$DS LABELS_DIR='$L' PORT=$((BASE_PORT + g)) SEEDS='${seeds# }' PHASES='${PHASES:-plain hard confirm}' \
             WORKERS=${WORKERS:-16} bash ~/statin-mimic/mimic/scripts/conv_seeds.sh 2>&1 | tee -a ~/conv_logs/lane$g.log"
         echo "lane$g: port $((BASE_PORT + g)), seeds${seeds}"
     done
@@ -63,9 +69,13 @@ pack)
     cd ~/statin-mimic || exit 1
     # shellcheck disable=SC1091
     source "/scratch/$USER/venvs/statin/bin/activate"
-    python -m mimic.conversation.seeds_summary --labels-dir results_mimic/demo | tail -40
-    tar czf ~/seeds_results.tgz -C results_mimic/demo/interviews seeds
-    ls -lh ~/seeds_results.tgz
+    python -m mimic.conversation.seeds_summary --labels-dir "$L" | tail -40
+    if [ "$DS" != demo ]; then      # transcripts of credentialed data are not packed for sharing
+        echo "Full MIMIC-IV: tables and figures are in $L/interviews; interviews.jsonl stays on Sol (not packed)."
+    else
+        tar czf ~/seeds_results.tgz -C "$L/interviews" seeds
+        ls -lh ~/seeds_results.tgz
+    fi
     ;;
 *)
     echo "usage: bash mimic/scripts/conv_seeds_all.sh start|status|stop|pack"; exit 1 ;;

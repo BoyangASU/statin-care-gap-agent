@@ -20,6 +20,7 @@ from pathlib import Path
 import duckdb
 
 from mimic import codes as C
+from mimic.datasets import default_db, default_out_dir
 
 
 def _flag_cols(groups: dict, table_alias: str = "d") -> str:
@@ -357,8 +358,8 @@ def summarize(con) -> tuple[str, dict]:
 
 def main():
     ap = argparse.ArgumentParser(description="Descriptive stats for the MIMIC-IV statin task")
-    ap.add_argument("--db", default="data/mimic_demo.duckdb")
-    ap.add_argument("--out-dir", default="results_mimic/describe")
+    ap.add_argument("--db", default=default_db())
+    ap.add_argument("--out-dir", default=default_out_dir("describe"))
     args = ap.parse_args()
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)

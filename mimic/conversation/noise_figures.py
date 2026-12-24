@@ -13,6 +13,7 @@ from matplotlib.lines import Line2D
 from matplotlib.ticker import PercentFormatter
 
 from mimic.figures import MUTED, POLICY, _save, plt
+from mimic.datasets import default_labels_dir
 
 KEYS = ["ask_all", "voi", "expected", "nobarrier", "dfqi"]
 ALIAS = {"dist_nobarrier": "nobarrier"}
@@ -69,7 +70,7 @@ def fig_eps_transfer(eps, tr, out):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--labels-dir", default="results_mimic/demo")
+    ap.add_argument("--labels-dir", default=default_labels_dir())
     a = ap.parse_args()
     out = Path(a.labels_dir) / "noise_study"
     fig_matched(pd.read_csv(out / "matched.csv"), out)

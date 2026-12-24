@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import re
 
+from mimic.datasets import default_db
+
 # A spec maps ICD version -> list of code prefixes; optional "exclude" maps
 # version -> prefixes to drop (applied after the include match).
 Spec = dict
@@ -167,5 +169,5 @@ def _audit(db_path: str):
 if __name__ == "__main__":
     import argparse
     ap = argparse.ArgumentParser(description="Audit code prefixes against the ICD dictionaries")
-    ap.add_argument("--db", default="data/mimic_demo.duckdb")
+    ap.add_argument("--db", default=default_db())
     _audit(ap.parse_args().db)

@@ -28,7 +28,8 @@ on MIMIC (needs a GPU for local Qwen3-8B).
 
 | file | what it does |
 |---|---|
-| `db.py` | Loads MIMIC-IV `hosp` CSVs (Demo 2.2 or full) into DuckDB with explicit column types; adds view `admissions_x` (age at admission, length of stay). |
+| `db.py` | Loads MIMIC-IV `hosp` CSVs (Demo 2.2 or full 3.1) into DuckDB with explicit column types, large tables sorted by patient or admission; adds view `admissions_x` (age at admission, length of stay). |
+| `datasets.py` | `MIMIC_DATASET=demo/full`: default paths, and the credentialed-data checks (no remote server, no per-patient printing). |
 | `codes.py` | Draft code sets: ASCVD ICD-9/10 diagnoses, CABG/PCI procedures, candidate "justified no statin" diagnoses, lab itemids, statin name matcher. `python -m mimic.codes --db ...` audits every prefix against the ICD dictionaries. |
 | `describe.py` | One row per admission with ASCVD flags, statin exposure and candidate reasons; prints a Markdown summary and a draft category split. |
 | `patient_level.py` | Task A: one row per patient at the index date, classified with `guideline.classify`; runs several lab/BP lookback windows. |
@@ -163,6 +164,42 @@ as `sg017`). That is required for credentialed MIMIC-IV.
 MIMIC-IV, point it at the full `hosp` folder and use a different `--db`
 (e.g. `/scratch/$USER/mimic/mimic_iv.duckdb`); `labevents` is large, so run
 that on a compute node.
+
+## Full MIMIC-IV 3.1 (credentialed), on Sol only
+
+`MIMIC_DATASET=full` switches every command's default `--db` to `/scratch/$USER/mimic/mimic_iv.duckdb`
+and `--labels-dir` to `results_mimic/full` (override with `MIMIC_FULL_DB`, `MIMIC_FULL_RESULTS`, or the
+flags themselves). Without it everything stays on the Demo, as before.
+
+```bash
+cd ~/statin-mimic
+# 1. Database, statistics and labels on a CPU node (~1-3 h). Log: mimic_full_build_<job>.log (counts only)
+sbatch mimic/scripts/full_build.sbatch                       # verify db codes describe patient_level labels
+STEPS="labels" SAMPLE=5000 sbatch mimic/scripts/full_build.sbatch    # redo one step
+
+# 2. Agent with local Qwen on a Sol GPU node (never Thunder)
+export MIMIC_DATASET=full OPENAI_API_KEY=EMPTY
+bash mimic/scripts/sol_vllm.sh start
+python -m mimic.run_agent --backend openai --base-url http://127.0.0.1:8001/v1 --model qwen3-8b \
+    --n 1000 --k 5 --workers 16 --run-name qwen_k5_n1000
+python -m mimic.evaluate --run qwen_k5_n1000 --bootstrap 2000
+
+# 3. Conversation experiments on full-data scenarios
+MIMIC_DATASET=full bash mimic/scripts/conv_seeds_all.sh start
+```
+
+What changes with credentialed data:
+
+- `build_labels` writes `dataset.json` (credentialed or not) into the labels folder; `run_agent` and
+  `run_interviews` read it and refuse `--allow-remote`. `run_qwen.sh` and `run_interviews.sh` (Thunder)
+  refuse to start unless `MIMIC_DATASET` is `demo`.
+- Nothing per patient is printed: progress lines carry counts only, error details go to `errors.log`
+  in the run folder, and `conv_seeds_all.sh pack` does not pack transcripts.
+- The database file and everything the build job writes are owner-only (`chmod 600` / `umask 077`).
+- `--sample N` labels N random patients of the eligible cohort (`cohort.json` keeps the cohort size,
+  seed and label counts); `--check-sql` compares every fact with `patient_level.py`'s SQL.
+- Large tables are stored sorted by `subject_id` or `hadm_id`, so reading one patient touches few
+  row groups.
 
 ## Data rules
 

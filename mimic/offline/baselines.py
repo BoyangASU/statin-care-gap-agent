@@ -32,6 +32,7 @@ import numpy as np
 import pandas as pd
 
 from .dataset import FEATURES, build
+from mimic.datasets import default_labels_dir
 
 _trapz = getattr(np, "trapezoid", None) or np.trapz  # numpy 2 renamed trapz
 
@@ -217,7 +218,7 @@ def summarize(df, eps=0.05, tau=0.8, c_wrong=5.0, c_severe=20.0, eps_severe=0.01
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--labels-dir", default="results_mimic/demo")
+    ap.add_argument("--labels-dir", default=default_labels_dir())
     ap.add_argument("--run", required=True)
     ap.add_argument("--k", type=int)
     ap.add_argument("--eps", type=float, default=0.05, help="target error rate among automated patients")

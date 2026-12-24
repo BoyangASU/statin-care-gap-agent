@@ -11,6 +11,7 @@ Re-running with the same --run-name resumes and skips finished patients.
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -22,15 +23,18 @@ import pandas as pd
 from mimic.agent.backend import make_backend
 from mimic.agent.pipeline import decide
 from mimic.agent.record import MimicRecord
+from mimic.datasets import check_remote, db_is_credentialed, default_db, default_labels_dir, dir_is_credentialed
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("--db", default="data/mimic_demo.duckdb")
-    p.add_argument("--labels-dir", default="results_mimic/demo", help="folder with labels.csv; runs go under it")
+    p.add_argument("--db", default=default_db(), help="default from MIMIC_DATASET")
+    p.add_argument("--labels-dir", default=default_labels_dir(),
+                   help="folder with labels.csv; runs go under it (default from MIMIC_DATASET)")
     p.add_argument("--backend", choices=["simulated", "openai"], default="simulated")
     p.add_argument("--model")
-    p.add_argument("--base-url", help="local OpenAI-compatible server, e.g. http://localhost:8000/v1")
+    p.add_argument("--base-url", help="local OpenAI-compatible server, e.g. http://localhost:8000/v1; "
+                                      "several separated by commas: worker threads are spread over them")
     p.add_argument("--allow-remote", action="store_true",
                    help="allow a non-local server. ONLY for the public MIMIC-IV Demo, never for credentialed data")
     p.add_argument("--temperature", type=float, default=0.7, help="use -1 to omit")
@@ -81,20 +85,27 @@ def main():
          "tau": a.tau, "self_check": not a.no_self_check, "n": len(todo_all), "seed": a.seed,
          "lookback_days": a.lookback_days, "db": a.db}, indent=2))
 
-    make_backend(a.backend, a.model, temp, a.max_steps, a.base_url, a.seed, a.allow_remote)  # fail fast
     con = duckdb.connect(a.db, read_only=True)
+    credentialed = dir_is_credentialed(base) or db_is_credentialed(con)
+    check_remote(a.allow_remote, credentialed)
+    urls = [u.strip() for u in a.base_url.split(",")] if a.base_url else [None]
+    for u in urls:                                                                       # fail fast
+        make_backend(a.backend, a.model, temp, a.max_steps, u, a.seed, a.allow_remote)
+    n_started = itertools.count()
     workers = 1 if a.backend == "simulated" else max(1, a.workers)
     local, lock = threading.local(), threading.Lock()
 
     def run_one(pid, hadm):
         if not hasattr(local, "backend"):
-            local.backend = make_backend(a.backend, a.model, temp, a.max_steps, a.base_url, a.seed, a.allow_remote)
+            url = urls[next(n_started) % len(urls)]                 # thread i -> server i mod n
+            local.backend = make_backend(a.backend, a.model, temp, a.max_steps, url, a.seed, a.allow_remote)
             local.cur = con.cursor()
         rec = MimicRecord(local.cur, int(pid), int(hadm))
         return decide(rec, local.backend, k=a.k, tau=a.tau, self_check=not a.no_self_check,
                       lookback_days=a.lookback_days)
 
     print(f"{len(todo)} to run ({len(done)} already done) -> {out}")
+    n_failed = n_deferred = 0
     with out.open("a") as fh, ThreadPoolExecutor(workers) as ex:
         futs = {ex.submit(run_one, pid, h): pid for pid, h in todo}
         for i, fut in enumerate(as_completed(futs), 1):
@@ -102,10 +113,21 @@ def main():
             try:
                 d = fut.result()
             except Exception as e:
-                print(f"[{i}/{len(todo)}] {pid} FAILED: {type(e).__name__}: {e}")
+                n_failed += 1
+                if credentialed:            # patient ids and error text stay in a file on Sol
+                    with (out_dir / "errors.log").open("a") as eh:
+                        eh.write(f"{pid}\t{type(e).__name__}: {e}\n")
+                    print(f"[{i}/{len(todo)}] FAILED: {type(e).__name__} (details in errors.log)")
+                else:
+                    print(f"[{i}/{len(todo)}] {pid} FAILED: {type(e).__name__}: {e}")
                 continue
             with lock:
                 fh.write(json.dumps(d.to_dict(), default=str) + "\n"); fh.flush()
+            n_deferred += bool(d.deferred)
+            if credentialed:                # progress only: no patient ids or categories on screen
+                if i % 10 == 0 or i == len(todo):
+                    print(f"[{i}/{len(todo)}] finished ({n_deferred} deferred, {n_failed} failed)", flush=True)
+                continue
             print(f"[{i}/{len(todo)}] {pid} {'DEFER' if d.deferred else 'auto '} {str(d.category):<18} "
                   f"conf={d.confidence:.2f} tokens={d.input_tokens + d.output_tokens}")
     print(f"done. Evaluate with: python -m mimic.evaluate --labels-dir {base} --run {name}")

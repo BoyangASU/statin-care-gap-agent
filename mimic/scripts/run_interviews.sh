@@ -6,6 +6,11 @@
 #         bash mimic/scripts/run_interviews.sh conv_random --policy random --repeats 5
 # WORKERS=8 runs 8 interviews in parallel (default 4).
 # Demo only: the server is outside Sol, so credentialed MIMIC-IV must never be run through this script.
+if [ "${MIMIC_DATASET:-demo}" != "demo" ]; then
+    echo "Refusing: this script sends records to a rented server outside Sol (Demo only). MIMIC_DATASET=$MIMIC_DATASET."
+    echo "For the full MIMIC-IV use the local servers: bash mimic/scripts/sol_vllm.sh start"
+    exit 1
+fi
 name=${1:?usage: bash mimic/scripts/run_interviews.sh RUN_NAME [run_interviews options]}
 shift
 

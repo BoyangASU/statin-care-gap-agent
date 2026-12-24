@@ -30,6 +30,8 @@ from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.patches import Patch  # noqa: E402
 from matplotlib.ticker import PercentFormatter  # noqa: E402
 
+from mimic.datasets import default_labels_dir
+
 INK, MUTED, GRID, RED = "#1f2328", "#6e7781", "#e6e8eb", "#cf222e"
 POLICY = {   # key: (legend name, colour), in legend order
     "free": ("Free LLM interviewer (prototype)", "#9aa0a6"),
@@ -326,7 +328,7 @@ def repeats(base, prefix, folds):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("--labels-dir", default="results_mimic/demo")
+    p.add_argument("--labels-dir", default=default_labels_dir())
     p.add_argument("--out")
     p.add_argument("--record-run", default="qwen_k3_v4")
     p.add_argument("--folds", type=int, default=2)
