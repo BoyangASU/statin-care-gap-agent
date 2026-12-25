@@ -3,7 +3,8 @@
 Two sources, kept apart on purpose:
 
   full MIMIC-IV 3.1 (credentialed)   aggregate tables only: summary, summary_ci, field_errors, confusion,
-                                     summary.json (token count), offline_* CSVs and cohort.json. The run's
+                                     summary.json (token count), offline_* CSVs (incl. the 2x2x3
+                                     gate count table) and cohort.json. The run's
                                      decisions.jsonl and the full labels.csv are never opened here.
   MIMIC-IV Demo 2.2 (open, ODbL)     example agent traces and interview transcripts for the replays; the
                                      script refuses a Demo folder that looks credentialed.
@@ -18,8 +19,11 @@ import argparse
 import json
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
+from mimic.conversation.offline_q import _softmax, safe_greedy
+from mimic.conversation.policy import ORDER
 from mimic.datasets import dir_is_credentialed
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,6 +60,8 @@ def full_bundle(full_dir: Path, run: str) -> dict:
 
     paired = pd.read_csv(r / "offline_paired_tests.csv")
     lc = pd.read_csv(r / "offline_learning_curve.csv")
+    gate_csv = r / "offline_gate_table.csv"            # from mimic.offline.gate_table; counts only
+    gate = recs(pd.read_csv(gate_csv)) if gate_csv.exists() else None
     order = list(conf.index)
     return {
         "run": run, "k": cfg.get("k"), "model": cfg.get("model"),
@@ -65,7 +71,8 @@ def full_bundle(full_dir: Path, run: str) -> dict:
         "agent": {"n": int(summ["n"].iloc[0]), "table": recs(summ), "ci": recs(ci), "fields": recs(fields),
                   "confusion": {"labels": order, "cols": [c for c in conf.columns], "m": conf.values.tolist()}},
         "deferral": {"policies": recs(pd.read_csv(r / "offline_policies.csv").round(5)), "curves": curves,
-                     "paired": recs(paired.round(5)), "lc": recs(lc.round(5))},
+                     "paired": recs(paired.round(5)), "lc": recs(lc.round(5)),
+                     "gate": gate},
     }
 
 
@@ -144,11 +151,36 @@ CONV_PICKS = [
 ]
 
 
-def _iv(row):
+def policy_view(steps, model_path: Path) -> list:
+    """What the learned interview policy saw at each logged step: for every allowed action the predicted
+    P(correct, wrong, severe) and the value E[R] - c_question * N used by the safe greedy rule.
+    Recomputed from the saved q-model and the logged state; must reproduce the logged action."""
+    m = json.loads(model_path.read_text())
+    mu, sd, R = np.array(m["mu"]), np.array(m["sd"]), np.array(m["R"])
+    out = []
+    for st in steps:
+        s = st["state"]
+        x = np.r_[(np.array([s[c] for c in m["cols"]], float) - mu) / sd, 1.0]
+        allowed = [t for t in ORDER if not s[f"asked_{t}"]] + ["stop"]
+        P = {a: _softmax((x @ np.array(m["Bp"][a]))[None, :])[0] for a in allowed}
+        N = {a: 0.0 if a == "stop" else max(float(x @ np.array(m["Wn"][a])), 1.0) for a in allowed}
+        chosen = safe_greedy(P, N, R, m["c_question"], m["eps_severe"])
+        if chosen != st["action"]:
+            raise ValueError(f"{model_path}: recomputed action {chosen} != logged {st['action']}")
+        out.append({"chosen": chosen, "eps": m["eps_severe"],
+                    "options": [{"a": a, "p": [round(float(v), 4) for v in P[a]],
+                                 "v": round(float(P[a] @ R - m["c_question"] * N[a]), 3)} for a in allowed]})
+    return out
+
+
+def _iv(row, model_path=None):
     res = row["result"]
-    return {"transcript": res["transcript"], "findings": res["findings"], "escalations": res["escalations"],
-            "summary": res["summary"], "score": row["score"],
-            "actions": [s["action"] for s in res.get("steps", [])]}
+    out = {"transcript": res["transcript"], "findings": res["findings"], "escalations": res["escalations"],
+           "summary": res["summary"], "score": row["score"],
+           "actions": [s["action"] for s in res.get("steps", [])]}
+    if model_path is not None and res.get("steps"):
+        out["view"] = policy_view(res["steps"], model_path)
+    return out
 
 
 def demo_conversation(seed_dir: Path, setting: str = "plain_heldout") -> dict:
@@ -160,7 +192,8 @@ def demo_conversation(seed_dir: Path, setting: str = "plain_heldout") -> dict:
         by = {}
         try:
             for m, runs in METHODS.items():
-                rows = [json.loads(l) for run in runs for l in (s / run / "interviews.jsonl").open() if l.strip()]
+                rows = [dict(json.loads(l), _run=run) for run in runs
+                        for l in (s / run / "interviews.jsonl").open() if l.strip()]
                 by[m] = {r["scenario"]["sid"]: r for r in rows}
         except FileNotFoundError:
             continue
@@ -170,8 +203,10 @@ def demo_conversation(seed_dir: Path, setting: str = "plain_heldout") -> dict:
             for sid in sorted(set(by["free"]) & set(by["voi"]) & set(by["ours"])):
                 trip = {m: by[m][sid] for m in METHODS}
                 if test(trip):
+                    # heldout_dist_fold{k} ran the model random/q_dist_fold{k}.json
+                    qm = s / "random" / f"q_dist_fold{trip['ours']['_run'][-1]}.json"
                     examples.append({"why": why, "seed": s.name, "scenario": trip["ours"]["scenario"],
-                                     "runs": {m: _iv(trip[m]) for m in METHODS}})
+                                     "runs": {m: _iv(trip[m], qm if m == "ours" else None) for m in METHODS}})
                     used.add(why)
                     break
         if len(used) == len(CONV_PICKS):

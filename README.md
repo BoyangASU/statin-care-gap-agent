@@ -20,6 +20,12 @@ Results from the real runs, step-by-step replays of the agent reading three pati
 (including a wrong answer stopped by deferral), and replays of four patient interviews
 (including a failure). The page is a single static file: [`docs/index.html`](docs/index.html).
 
+The page now shows the MIMIC-IV version ([`mimic/`](mimic/README.md)): aggregate results on 5,000 patients
+from full MIMIC-IV 3.1, and replays from the open MIMIC-IV Demo. The learned hand-off, animated: the same
+5,000 patients pass a fixed rule and a learned critic (one dot per patient, red = wrong answer):
+
+![Hand-off gate: fixed rule vs learned critic on 5,000 MIMIC-IV patients](docs/media/gate.gif)
+
 **Contents:** [Results at a glance](#results-at-a-glance) ·
 [The task](#the-task) · [How the system works](#how-the-system-works) ·
 [Patient interviews](#extension-patient-interviews) · [Detailed results](#detailed-results) ·
