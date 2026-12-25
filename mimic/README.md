@@ -43,7 +43,8 @@ on MIMIC (needs a GPU for local Qwen3-8B).
 | `build_labels.py`, `run_agent.py`, `evaluate.py` | Labels, runs, and the prototype's metrics on MIMIC. |
 | `guideline.py`, `evaluation.py` | Copies of the prototype's rules (6 categories, PCE) and metrics; a test checks the rules copy is identical when `src/` is present. |
 | `scripts/` | `thunder_server.sh` (start Qwen on a rented GPU), `sol_connect.sh`, `run_qwen.sh` (run and evaluate from Sol). Demo only. |
-| `offline/` | Offline RL for learned deferral: `dataset.py` turns a k-sample run into one row per patient (features, correct/severe, rewards); `baselines.py` compares deferral rules by risk-coverage. |
+| `offline/` | Offline RL for learned deferral: `dataset.py` turns a k-sample run into one row per patient (features, correct/severe, rewards); `baselines.py` compares deferral rules by risk-coverage. `paired_test.py`: paired bootstrap and exact McNemar tests between deployed policies, also at matched coverage and across cross-validation splits; `learning_curve.py`: the critic's advantage over the fixed rule as its training data grow. |
+| `showcase.py`, `showcase_template.html` | Build the public page `docs/index.html`: aggregate tables from the full run, replays from the open Demo only. `python -m mimic.showcase --full-run qwen_k5_n5000` |
 | `conversation/`, `run_interviews.py` | Step 2, the conversation agent: simulated patients (local Qwen) hold what the record misses; the interviewer asks. A discrete question-selection policy (ask_all, value of information, random, or learned offline by distributional fitted Q iteration with a PCBF barrier on P(severe)) decides what to ask; the frozen LLM phrases questions and extracts answers. |
 | `tests/` | `test_codes.py` (no data); `test_agent.py` (set `MIMIC_DEMO_DB` to run the data tests). |
 | `docs/demo_summary.md` | Output of `describe.py` (task B) on MIMIC-IV Demo 2.2 (public, ODbL). |
@@ -226,6 +227,9 @@ What changes with credentialed data:
 ```bash
 python -m mimic.offline.dataset   --labels-dir results_mimic/demo --run qwen_k3_v4
 python -m mimic.offline.baselines --labels-dir results_mimic/demo --run qwen_k3_v4
+# on the full run (Sol): significance and learning curve, aggregate output only
+MIMIC_DATASET=full python -m mimic.offline.paired_test    --run qwen_k5_n5000 --boot 10000 --fold-seeds 10
+MIMIC_DATASET=full python -m mimic.offline.learning_curve --run qwen_k5_n5000 --sizes 100 250 500 1000 2000 4000
 ```
 
 Writes `offline_dataset.csv`, `offline_baselines.csv`, `offline_policies.csv` and `offline_risk_coverage.csv`
