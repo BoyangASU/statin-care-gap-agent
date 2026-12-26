@@ -44,6 +44,9 @@ PROBLEM_TYPES = {                       # substring of a verifier message -> fea
 }
 INTOL_SPECS = [C.JUSTIFIED_DX[k] for k in ("statin_adverse_effect", "drug_myopathy", "rhabdomyolysis",
                                             "liver_disease", "pregnancy")]
+ASCVD_SPECS = list(C.ASCVD_DX.values())
+# Not in FEATURES (the deployed critic does not use them); group_constraint --features +ascvd adds them.
+EXTRA_FEATURES = {"+ascvd": ["ascvd_codes_seen", "ascvd_seen_but_false"]}
 FEATURES = (["agree", "n_distinct", "fact_agree", "majority_verified", "retried_frac", "n_prob_first",
              "n_prob_final"] + sorted(set(PROBLEM_TYPES.values())) +
             ["ans_indicated", "ans_consider", "ans_contraindicated", "ans_insufficient", "ans_on_statin",
@@ -146,6 +149,9 @@ def patient_row(d: dict, k: int | None = None) -> dict:
     seen = any(len(r) >= 2 and any(C.icd_match(str(r[0]), int(r[1]), sp) for sp in INTOL_SPECS) for r in dx)
     row["intol_codes_seen"] = float(seen)
     row["intol_seen_but_false"] = float(seen and not any(bool(f.get("statin_intolerance")) for f in maj))
+    seen_a = any(len(r) >= 2 and any(C.icd_match(str(r[0]), int(r[1]), sp) for sp in ASCVD_SPECS) for r in dx)
+    row["ascvd_codes_seen"] = float(seen_a)
+    row["ascvd_seen_but_false"] = float(seen_a and not any(bool(f.get("ascvd")) for f in maj))
     maj_samples = [(s, f) for s, f in zip(samples, facts) if s["final_category"] == top]
     probs = [material(p, f) for s, f in maj_samples for p in s["final_problems"]]
     row["maj_material_problem"] = float(any(probs))
