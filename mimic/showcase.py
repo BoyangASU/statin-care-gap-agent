@@ -4,9 +4,11 @@ Two sources, kept apart on purpose:
 
   full MIMIC-IV 3.1 (credentialed)   aggregate tables only: summary, summary_ci, field_errors, confusion,
                                      summary.json (token count), offline_* CSVs (incl. the 2x2x3
-                                     gate count table) and cohort.json. The run's
+                                     gate count table and the per-group constraint means),
+                                     error_map_* tables (groups of n >= 20) and cohort.json. The run's
                                      decisions.jsonl and the full labels.csv are never opened here.
-  MIMIC-IV Demo 2.2 (open, ODbL)     example agent traces and interview transcripts for the replays; the
+  MIMIC-IV Demo 2.2 (open, ODbL)     example agent traces and interview transcripts for the replays, the
+                                     interview error map and the constraint study; the
                                      script refuses a Demo folder that looks credentialed.
 
 Risk-coverage curves are cut to coverage >= 0.5, so every plotted point pools at least half the patients.
@@ -19,11 +21,9 @@ import argparse
 import json
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
-from mimic.conversation.offline_q import _softmax, safe_greedy
-from mimic.conversation.policy import ORDER
+from mimic.conversation.offline_q import policy_view
 from mimic.datasets import dir_is_credentialed
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -73,7 +73,31 @@ def full_bundle(full_dir: Path, run: str) -> dict:
         "deferral": {"policies": recs(pd.read_csv(r / "offline_policies.csv").round(5)), "curves": curves,
                      "paired": recs(paired.round(5)), "lc": recs(lc.round(5)),
                      "gate": gate},
+        "errors": error_bundle(r),
     }
+
+
+def error_bundle(r: Path) -> dict | None:
+    """Error map (mimic.offline.error_map) and per-group constraint (mimic.offline.group_constraint): counts,
+    rates and split means only. Groups below the error map's minimum size are dropped, not just flagged."""
+    if not (r / "error_map_summary.json").exists():
+        return None
+    g = pd.read_csv(r / "error_map_groups.csv")
+    g = g[~g["suppressed"].astype(bool)][["dimension", "group", "n", "error_rate", "severe"]]
+    out = {"summary": json.loads((r / "error_map_summary.json").read_text()),
+           "groups": recs(g.round(5)),
+           "causes": recs(pd.read_csv(r / "error_map_causes.csv")),
+           "stages": recs(pd.read_csv(r / "error_map_stages.csv").round(4)),
+           "calibration": recs(pd.read_csv(r / "error_map_calibration.csv").round(5)),
+           "constraint": None}
+    gc_csv = r / "offline_group_constraint.csv"
+    if gc_csv.exists():
+        gc = pd.read_csv(gc_csv)
+        m = (gc.groupby(["features", "dimension", "policy"])[["coverage", "wrong_auto", "severe_auto", "mean_reward"]]
+             .mean().reset_index())
+        out["constraint"] = {"eps": float(gc["eps"].iloc[0]), "splits": int(gc["split_seed"].nunique()),
+                             "rows": recs(m.round(5))}
+    return out
 
 
 # ------------------------------------------------------------------ Demo examples (open data) -----------
@@ -151,28 +175,6 @@ CONV_PICKS = [
 ]
 
 
-def policy_view(steps, model_path: Path) -> list:
-    """What the learned interview policy saw at each logged step: for every allowed action the predicted
-    P(correct, wrong, severe) and the value E[R] - c_question * N used by the safe greedy rule.
-    Recomputed from the saved q-model and the logged state; must reproduce the logged action."""
-    m = json.loads(model_path.read_text())
-    mu, sd, R = np.array(m["mu"]), np.array(m["sd"]), np.array(m["R"])
-    out = []
-    for st in steps:
-        s = st["state"]
-        x = np.r_[(np.array([s[c] for c in m["cols"]], float) - mu) / sd, 1.0]
-        allowed = [t for t in ORDER if not s[f"asked_{t}"]] + ["stop"]
-        P = {a: _softmax((x @ np.array(m["Bp"][a]))[None, :])[0] for a in allowed}
-        N = {a: 0.0 if a == "stop" else max(float(x @ np.array(m["Wn"][a])), 1.0) for a in allowed}
-        chosen = safe_greedy(P, N, R, m["c_question"], m["eps_severe"])
-        if chosen != st["action"]:
-            raise ValueError(f"{model_path}: recomputed action {chosen} != logged {st['action']}")
-        out.append({"chosen": chosen, "eps": m["eps_severe"],
-                    "options": [{"a": a, "p": [round(float(v), 4) for v in P[a]],
-                                 "v": round(float(P[a] @ R - m["c_question"] * N[a]), 3)} for a in allowed]})
-    return out
-
-
 def _iv(row, model_path=None):
     res = row["result"]
     out = {"transcript": res["transcript"], "findings": res["findings"], "escalations": res["escalations"],
@@ -216,7 +218,23 @@ def demo_conversation(seed_dir: Path, setting: str = "plain_heldout") -> dict:
     return {"setting": setting,
             "table": recs(summ[summ["setting"] == setting]),
             "paired": recs(paired[paired["setting"] == setting]),
-            "examples": examples}
+            "examples": examples,
+            "errmap": conv_error_bundle(seed_dir)}
+
+
+def conv_error_bundle(seed_dir: Path, constraint_dir: Path | None = None) -> dict | None:
+    """Interview error map (mimic.conversation.error_map) and the scripted constraint study
+    (mimic.conversation.constraint_study); both Demo."""
+    if not (seed_dir / "error_map_kinds.csv").exists():
+        return None
+    cd = constraint_dir or seed_dir.parents[1] / "constraint_study"
+    out = {"kinds": recs(pd.read_csv(seed_dir / "error_map_kinds.csv").round(4)),
+           "stops": recs(pd.read_csv(seed_dir / "error_map_stops.csv").round(5)),
+           "constraint": None}
+    if (cd / "summary.csv").exists():
+        out["constraint"] = {"summary": recs(pd.read_csv(cd / "summary.csv").round(5)),
+                             "paired": recs(pd.read_csv(cd / "paired.csv").round(5))}
+    return out
 
 
 def main():

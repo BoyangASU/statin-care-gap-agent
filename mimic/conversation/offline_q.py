@@ -21,6 +21,14 @@ Two methods:
                   P(severe). The same rule picks actions when the policy runs, so the barrier constrains
                   every step, not only the decision to stop.
 
+Two safety options (distributional only), both stored in the model so the policy runs as it was trained:
+  require_before_stop   hard action constraint: "stop" is not allowed until these topics were asked
+                        (e.g. side_effects, found by the interview error map: the learned policy's severe
+                        errors are stops before the relevant question). Applied in the Bellman backup
+                        (a* is chosen among allowed actions) and when the policy runs.
+  reward_severe         reward of a severe outcome used for the values (default c_severe). The logged
+                        outcomes are still classified with c_severe, the cost they were logged with.
+
   python -m mimic.conversation.offline_q --steps results_mimic/demo/interviews/<run>/steps.csv
   -> q_model.json next to steps.csv; run it with: run_interviews --policy fqi --q-model <path>
 """
@@ -42,8 +50,13 @@ def _state_cols(df):
     return [c for c in df.columns if c not in META]
 
 
-def _allowed(row):
-    a = [t for t in ORDER if not row[f"asked_{t}"]] + ["stop"]
+def _stop_ok(asked: set, required) -> bool:
+    return all(t in asked for t in required)
+
+
+def _allowed(row, required=()):
+    todo = [t for t in ORDER if not row[f"asked_{t}"]]
+    a = todo + (["stop"] if not todo or _stop_ok({t for t in ORDER if row[f"asked_{t}"]}, required) else [])
     if row.get("confirmable", 0) > 0:          # only in logs recorded with the confirm action
         a.append(CONFIRM)
     return a
@@ -95,7 +108,7 @@ def safe_greedy(P: dict, N: dict, R: np.ndarray, c_question: float, eps: float):
     return min(P, key=lambda a: P[a][2])
 
 
-def _prepare(steps, c_question):
+def _prepare(steps, c_question, required=()):
     df = steps.sort_values(["sid", "repeat", "t"]).reset_index(drop=True)
     cols = _state_cols(df)
     X = df[cols].to_numpy(float)
@@ -106,7 +119,7 @@ def _prepare(steps, c_question):
     ep = df[["sid", "repeat"]].astype(str).agg("|".join, axis=1).to_numpy()
     nxt = np.r_[np.arange(1, len(df)), -1]
     nxt = np.where(np.r_[ep[1:] == ep[:-1], False] & ~is_stop, nxt, -1)
-    allowed_next = [(_allowed(df.iloc[j]) if j >= 0 else []) for j in nxt]
+    allowed_next = [(_allowed(df.iloc[j], required) if j >= 0 else []) for j in nxt]
     return df, cols, (X - mu) / sd, mu, sd, outcome, is_stop, nxt, allowed_next
 
 
@@ -133,9 +146,10 @@ def fit_expected(steps, c_question=0.05, c_severe=20.0, iters=10, l2=1.0) -> dic
 
 
 def fit_distributional(steps, c_question=0.05, c_wrong=5.0, c_severe=20.0, eps_severe=0.05,
-                       iters=10, l2=1.0) -> dict:
-    df, cols, Xs, mu, sd, outcome, is_stop, nxt, allowed_next = _prepare(steps, c_question)
-    R = np.array([1.0, -c_wrong, -c_severe])
+                       iters=10, l2=1.0, require_before_stop=(), reward_severe=None) -> dict:
+    required = list(require_before_stop)
+    df, cols, Xs, mu, sd, outcome, is_stop, nxt, allowed_next = _prepare(steps, c_question, required)
+    R = np.array([1.0, -c_wrong, -(c_severe if reward_severe is None else reward_severe)])
     cls = np.where(outcome >= 1 - 1e-9, 0, np.where(outcome <= -c_severe + 1e-9, 2, 1))
     onehot = np.eye(3)[cls]
     acts = df["action"].to_numpy()
@@ -160,7 +174,7 @@ def fit_distributional(steps, c_question=0.05, c_wrong=5.0, c_severe=20.0, eps_s
                     Wn[a] = _ridge(Xs[m], tn[m], l2)
     return {"kind": "distributional", "cols": cols, "mu": mu.tolist(), "sd": sd.tolist(),
             "actions": ACTS, "Bp": {a: b.tolist() for a, b in Bp.items()}, "Wn": {a: w.tolist() for a, w in Wn.items()},
-            "R": R.tolist(), "c_question": c_question, "eps_severe": eps_severe,
+            "R": R.tolist(), "c_question": c_question, "eps_severe": eps_severe, "require_before_stop": required,
             "n_steps": int(len(df)), "n_episodes": int(len(set(zip(df.sid, df.repeat))))}
 
 
@@ -185,7 +199,8 @@ class LearnedPolicy:
         return _xb(((np.array([s[c] for c in self.cols], float) - self.mu) / self.sd)[None, :])
 
     def _allowed(self, asked, conf):
-        allowed = [t for t in ORDER if t not in asked] + ["stop"]
+        todo = [t for t in ORDER if t not in asked]
+        allowed = todo + (["stop"] if not todo or _stop_ok(set(asked), self.m.get("require_before_stop", ())) else [])
         if conf is not None and conf["topic"] is not None and CONFIRM in self.m.get("actions", ACTIONS):
             allowed.append(CONFIRM)
         return allowed
@@ -210,6 +225,28 @@ class LearnedPolicy:
             if 1 / (1 + np.exp(-float((x @ np.array(m["barrier"]))[0]))) > self.eps:
                 q.pop("stop"); best = max(q, key=q.get)
         return best
+
+
+def policy_view(steps, model_path: Path) -> list:
+    """What the learned interview policy saw at each logged step: for every allowed action the predicted
+    P(correct, wrong, severe) and the value E[R] - c_question * N used by the safe greedy rule.
+    Recomputed from the saved q-model and the logged state; must reproduce the logged action."""
+    m = json.loads(model_path.read_text())
+    mu, sd, R = np.array(m["mu"]), np.array(m["sd"]), np.array(m["R"])
+    out = []
+    for st in steps:
+        s = st["state"]
+        x = np.r_[(np.array([s[c] for c in m["cols"]], float) - mu) / sd, 1.0]
+        allowed = _allowed(s, m.get("require_before_stop", ()))
+        P = {a: _softmax((x @ np.array(m["Bp"][a]))[None, :])[0] for a in allowed}
+        N = {a: 0.0 if a == "stop" else max(float(x @ np.array(m["Wn"][a])), 1.0) for a in allowed}
+        chosen = safe_greedy(P, N, R, m["c_question"], m["eps_severe"])
+        if chosen != st["action"]:
+            raise ValueError(f"{model_path}: recomputed action {chosen} != logged {st['action']}")
+        out.append({"chosen": chosen, "eps": m["eps_severe"],
+                    "options": [{"a": a, "p": [round(float(v), 4) for v in P[a]],
+                                 "v": round(float(P[a] @ R - m["c_question"] * N[a]), 3)} for a in allowed]})
+    return out
 
 
 def main():

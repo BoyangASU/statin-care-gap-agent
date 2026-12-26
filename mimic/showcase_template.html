@@ -233,6 +233,34 @@ footer{border-top:1px solid var(--line);padding-top:24px;font-size:13px;color:va
     <p class="muted small" id="pairedNote"></p></div>
 </section>
 
+<section id="errmap">
+  <span class="badge full">Full MIMIC-IV</span>
+  <div class="eyebrow">Result 3 · Error analysis</div>
+  <h2>An error map: where the agent fails, and why</h2>
+  <p id="emIntro"></p>
+  <div class="stats" id="emStats"></div>
+  <div class="two">
+    <div class="box"><h3>Where: error rate by patient group</h3><p>Share of patients whose final answer (majority of the runs, after the self-check) is wrong. Dashed line: all patients. Darker bars: at least twice the overall rate.</p>
+      <svg id="emGroups" width="100%" role="img" aria-label="Error rate by patient group"></svg></div>
+    <div class="box"><h3>Why: the fact behind each wrong answer</h3><p>For each wrong answer, the single extracted fact that most of the runs got wrong in a way that changes the category, and what the learned critic did with the patient.</p>
+      <svg id="emCauses" width="100%" role="img" aria-label="Causes of wrong answers, split by what the critic did"></svg>
+      <div class="legend"><span><i style="background:var(--wait)"></i>sent to a clinician by the critic</span><span><i style="background:var(--bad)"></i>automated by the critic</span></div>
+      <p class="muted small" id="emCausesNote"></p></div>
+  </div>
+  <div class="two">
+    <div class="box"><h3>Does the self-check fix it?</h3><p>Fact errors that change the category, over all runs: at the first attempt (open circle) and after the one retry with the checker's feedback (dot).</p>
+      <svg id="emStages" width="100%" role="img" aria-label="Category-changing fact errors before and after the retry"></svg></div>
+    <div class="box"><h3>Can the critic see it coming?</h3><p>Out-of-fold predicted probability of a wrong answer against the observed rate, both axes logarithmic. Points on the dashed line are perfectly calibrated.</p>
+      <svg id="emCal" width="100%" role="img" aria-label="Calibration of the critic"></svg></div>
+  </div>
+  <div class="box"><h3>A safety limit for every patient group</h3><p id="emConIntro"></p>
+    <div class="scroll"><svg id="emCon" width="100%" style="min-width:560px;display:block" role="img" aria-label="Coverage against severe errors automated, with and without per-group constraints"></svg></div>
+    <div class="legend" id="emConLegend"></div>
+    <div class="scroll"><table id="emConTbl"></table></div>
+  </div>
+  <p class="note" id="emNote"></p>
+</section>
+
 <section id="replay1">
   <span class="badge demo">Demo · open data</span>
   <div class="eyebrow">Replay · three patients from the open MIMIC-IV Demo</div>
@@ -251,7 +279,7 @@ footer{border-top:1px solid var(--line);padding-top:24px;font-size:13px;color:va
 
 <section id="conv">
   <span class="badge demo">Demo · open data</span>
-  <div class="eyebrow">Result 3 · Talking with the patient</div>
+  <div class="eyebrow">Result 4 · Talking with the patient</div>
   <h2>Choosing what to ask, as a learned policy</h2>
   <p>Records miss things: a statin stopped months ago, side effects never coded, labs done at another clinic, smoking. Scenarios start from Demo patients with one such fact hidden from the record; a simulated patient (also an LLM) knows the truth. The LLM interviewer can ask freely, or a policy chooses the next topic (statin use, side effects, outside labs, blood pressure, smoking, or stop) and the LLM only phrases the question and records the answer. The learned policy is distributional fitted Q-iteration with a probabilistic barrier on severe errors, trained on logged random interviews and tested on held-out patients; each of 30 seeds repeats the whole pipeline.</p>
   <div class="stats" id="cstats"></div>
@@ -281,6 +309,21 @@ footer{border-top:1px solid var(--line);padding-top:24px;font-size:13px;color:va
   <div class="legend"><span><i style="background:var(--ok)"></i>Finding supported by the quote</span><span><i style="background:var(--wait)"></i>Quote does not contain the value</span><span><i style="background:var(--bad)"></i>Escalated to clinician</span></div>
 </section>
 
+<section id="convmap">
+  <span class="badge demo">Demo · open data</span>
+  <div class="eyebrow">Result 5 · Error analysis of the interviews</div>
+  <h2>Why the interview policy still fails, and a constraint that helps</h2>
+  <p id="cmIntro"></p>
+  <div class="two">
+    <div class="box"><h3>Severe errors, by interviewer and hidden fact</h3><p>All 30 seeds pooled: 1,050 held-out interviews per interviewer.</p>
+      <svg id="cmKinds" width="100%" role="img" aria-label="Severe errors by interviewer, stacked by the fact hidden from the record"></svg><div class="legend" id="cmKindsLegend"></div></div>
+    <div class="box"><h3>Why the barrier misses them</h3><p id="cmWhyIntro"></p>
+      <svg id="cmWhy" width="100%" role="img" aria-label="Share of the learned policy's severe errors that stopped early and passed the barrier"></svg></div>
+  </div>
+  <div class="box scroll"><h3>Constraining the policy: ask before you stop</h3><p id="cmConIntro"></p><table id="cmCon"></table><p class="muted small" id="cmConNote"></p></div>
+  <p class="note warn" id="cmNote"></p>
+</section>
+
 <section>
   <div class="eyebrow">What this shows, and what it doesn't</div>
   <h2>Limits and next steps</h2>
@@ -290,11 +333,12 @@ footer{border-top:1px solid var(--line);padding-top:24px;font-size:13px;color:va
       <li id="failContra"></li>
       <li id="failBp"></li>
       <li><b>Free-form interviews overwrite good data.</b> The free LLM interviewer records "no value" for labs already in the record when a patient says they had no new test; a policy-controlled interviewer records only the topic it asked about.</li>
-      <li><b>A learned policy can stop too early.</b> The interview policy sometimes stops before asking about side effects and misses a contraindication.</li>
+      <li id="failStop"><b>A learned policy can stop too early.</b> The interview policy sometimes stops before asking about side effects and misses a contraindication.</li>
     </ul></div>
     <div class="box"><h3>Next steps</h3><ul class="plain">
-      <li>Add rules for treated blood pressure and smoking to the checker, and rerun.</li>
-      <li>Run the interview study on full MIMIC-IV patients, and give the interview policy a hard constraint to ask about side effects before stopping.</li>
+      <li>Point the checker at the facts that change the category: statin-intolerance and ASCVD codes, where the retry currently makes missed codes more common. Errors in treated blood pressure and smoking rarely change the answer.</li>
+      <li>Adopt the ASCVD-code feature in the deployed critic, after checking it on a fresh set of patients.</li>
+      <li>Rerun the interview constraints with an LLM playing the patient, and run the interview study on full MIMIC-IV patients.</li>
       <li>Tighter safety targets for the deferral critic, so the severe-error barrier is tested where it binds.</li>
       <li>Clinician review of deferred cases, and free-text notes, which this structured-data version does not read.</li>
     </ul></div>
@@ -751,13 +795,172 @@ $("#ivWho").innerHTML=WHO.map(([w,n])=>`<button data-w="${w}" aria-pressed="${w=
 $("#ivPlay").onclick=()=>renderIv(true);
 $("#ivAll").onclick=()=>renderIv(false);
 
+/* result 3: error map (full data, aggregates only) */
+(function(){
+  const E=F.errors; if(!E){$("#errmap").hidden=true; return;}
+  const S=E.summary, overall=S.wrong/S.patients;
+  const G=(d,g)=>E.groups.find(r=>r.dimension===d&&r.group===g);
+  const cy=G("contraindication code seen","yes"), cn=G("contraindication code seen","no");
+  const halo="paint-order:stroke;stroke:var(--surface);stroke-width:4px;stroke-linejoin:round";
+  $("#emIntro").innerHTML=`Of the ${num(S.patients)} patients, ${S.wrong} get a wrong final answer (${pct(overall)}), ${S.severe} of them severe. An error map breaks these down by who the patient is, which extracted fact went wrong, and whether the learned critic saw it coming. All critic numbers are out of fold: the critic never scores a patient it was trained on. Groups with fewer than ${S.min_group_n} patients are not shown.`;
+  $("#emStats").innerHTML=[
+    [`${pct(cy.error_rate)} vs ${pct(cn.error_rate)}`,`wrong answers with vs. without a contraindication code in the record (${num(cy.n)} vs ${num(cn.n)} patients)`],
+    [pct(S.share_wrong_in_top5pct_risk,0),`of wrong answers fall in the 5% of patients the critic rates riskiest (${pct(S.share_severe_in_top5pct_risk,0)} of severe ones)`],
+    [S.auroc_wrong.toFixed(3),`AUROC of the critic for a wrong answer (${S.auroc_severe.toFixed(3)} for a severe one)`],
+  ].map(([b,t])=>`<div class="stat"><b>${b}</b><span>${t}</span></div>`).join("");
+
+  // where: groups
+  const DIMS=[["contraindication code seen","Contraindication code in record",["yes","no"]],["admissions up to index","Admissions so far",["1","2-3","4-9","10+"]],
+    ["diagnosis codes in record","Diagnosis codes in record",["<10","10-19","20-39","40+"]],["age","Age",["40-49","50-59","60-69","70-80"]],
+    ["sex","Sex",["female","male"]],["race","Race",["White","Black","Hispanic/Latino","Asian","Other / unknown"]]];
+  const rows=[]; DIMS.forEach(([d,name,gs])=>{const rs=gs.map(g=>G(d,g)).filter(Boolean); if(rs.length){rows.push({head:name}); rows.push(...rs);}});
+  const s=$("#emGroups"), W=460, L=118, rh=19, H=rows.length*rh+26; s.setAttribute("viewBox",`0 0 ${W} ${H}`);
+  const xn=nice(Math.max(...rows.filter(r=>!r.head).map(r=>r.error_rate)),4), X=v=>L+(W-L-100)*v/xn.top;
+  for(let v=0;v<=xn.top+1e-9;v+=xn.step){svgEl("line",{x1:X(v),x2:X(v),y1:0,y2:H-18,stroke:css("--line")},s); svgEl("text",{x:X(v),y:H-4,"text-anchor":"middle",class:"ax"},s,Math.round(v*1000)/10+"%");}
+  svgEl("line",{x1:X(overall),x2:X(overall),y1:0,y2:H-18,stroke:css("--ink"),"stroke-width":1.2,"stroke-dasharray":"4 3"},s);
+  rows.forEach((r,i)=>{const y=i*rh+2;
+    if(r.head){svgEl("text",{x:0,y:y+13,"font-size":12,"font-weight":700,style:halo},s,r.head); return;}
+    svgEl("text",{x:10,y:y+13,"font-size":12},s,r.group);
+    const hi=r.error_rate>=2*overall;
+    const b=svgEl("rect",{x:L,y:y+3,width:Math.max(X(r.error_rate)-L,1.5),height:12,rx:2,fill:hi?css("--accent"):css("--accent2"),opacity:hi?1:.55},s);
+    svgEl("title",{},b,`${r.group}: ${pct(r.error_rate)} wrong, ${r.severe} severe, ${num(r.n)} patients`);
+    svgEl("text",{x:X(r.error_rate)+5,y:y+13,class:"ax",style:halo},s,`${pct(r.error_rate)} · n=${num(r.n)}`);});
+
+  // why: causes
+  const CN={"missed contraindication code":"Missed contraindication code","contraindication read where none is coded":"Contraindication read, none coded","on-statin timing rule":"On-statin timing rule","missed ASCVD code":"Missed ASCVD code","several facts together":"Several facts together","other coded fact":"Other coded fact","ASCVD read where none is coded":"ASCVD read, none coded","category does not follow the facts":"Category does not follow the facts","no decision submitted":"No decision submitted"};
+  const cz=E.causes.filter(r=>r.wrong>=2), rest=E.causes.filter(r=>r.wrong<2);
+  const c=$("#emCauses"), CL=196, ch=30, CH=cz.length*ch+24; c.setAttribute("viewBox",`0 0 ${W} ${CH}`);
+  const cxn=nice(Math.max(...cz.map(r=>r.wrong)),4), CX=v=>CL+(W-CL-86)*v/cxn.top;
+  for(let v=0;v<=cxn.top+1e-9;v+=cxn.step){svgEl("line",{x1:CX(v),x2:CX(v),y1:0,y2:CH-18,stroke:css("--line")},c); svgEl("text",{x:CX(v),y:CH-4,"text-anchor":"middle",class:"ax"},c,num(v));}
+  cz.forEach((r,i)=>{const y=i*ch+4, au=r.critic_automated, de=r.wrong-au, sev=Math.round(r.severe);
+    svgEl("text",{x:0,y:y+15,"font-size":12.5},c,CN[r.cause]||r.cause);
+    const g=svgEl("g",{},c);
+    if(de>0) svgEl("rect",{x:CL,y:y+3,width:CX(de)-CL,height:16,fill:css("--wait")},g);
+    if(au>0) svgEl("rect",{x:CX(de)+(de>0?1:0),y:y+3,width:Math.max(CX(r.wrong)-CX(de)-(de>0?1:0),1.5),height:16,fill:css("--bad")},g);
+    svgEl("title",{},g,`${CN[r.cause]||r.cause}: ${r.wrong} wrong answers, ${sev} severe. Critic automated ${au} (${Math.round(r.critic_automated_severe)} severe); fixed rule would automate ${r.fixed_automated}.`);
+    svgEl("text",{x:CX(r.wrong)+5,y:y+15,class:"ax"},c,`${r.wrong}${sev?` · ${sev} severe`:""}`);});
+  const sum=k=>E.causes.reduce((a,r)=>a+r[k],0);
+  $("#emCausesNote").textContent=`${rest.length} more causes with one patient each (${rest.map(r=>CN[r.cause]||r.cause).join("; ")}). Of the ${S.wrong} wrong answers, the fixed rule would automate ${sum("fixed_automated")} and the critic automates ${sum("critic_automated")}. Hover a bar for details.`;
+
+  // self-check stages
+  const ST=E.stages.filter(r=>r.first_attempt>=20);
+  const lab=f=>{const m=f.match(/^(\w+)(?: \((FN|FP)\))?$/)||[f,f]; const n=FNAME[m[1]]||m[1]; return m[2]==="FN"?`${n}: missed`:m[2]==="FP"?`${n}: false alarm`:n;};
+  const t=$("#emStages"), TL=178, th=26, TH=ST.length*th+26; t.setAttribute("viewBox",`0 0 ${W} ${TH}`);
+  const txn=nice(Math.max(...ST.map(r=>Math.max(r.first_attempt,r.after_retry))),4), TX=v=>TL+(W-TL-70)*v/txn.top;
+  for(let v=0;v<=txn.top+1e-9;v+=txn.step){svgEl("line",{x1:TX(v),x2:TX(v),y1:0,y2:TH-18,stroke:css("--line")},t); svgEl("text",{x:TX(v),y:TH-4,"text-anchor":"middle",class:"ax"},t,num(v));}
+  ST.forEach((r,i)=>{const y=i*th+14, worse=r.after_retry>r.first_attempt;
+    svgEl("text",{x:0,y:y+4,"font-size":12.5},t,lab(r.fact));
+    const g=svgEl("g",{},t);
+    svgEl("line",{x1:TX(r.first_attempt),x2:TX(r.after_retry),y1:y,y2:y,stroke:css("--muted"),"stroke-width":1.5},g);
+    svgEl("circle",{cx:TX(r.first_attempt),cy:y,r:5.5,fill:"none",stroke:css("--bad"),"stroke-width":2},g);
+    svgEl("circle",{cx:TX(r.after_retry),cy:y,r:4,fill:css(worse?"--bad":"--ok")},g);
+    svgEl("title",{},g,`${lab(r.fact)}: ${r.first_attempt} at the first attempt, ${r.after_retry} after the retry`);
+    svgEl("text",{x:W-4,y:y+4,"text-anchor":"end",class:"ax",style:worse?"fill:var(--bad);font-weight:600":""},t,`${r.first_attempt} → ${r.after_retry}`);});
+
+  // calibration (log-log)
+  const cal=E.calibration.filter(r=>r.n>0&&r.predicted!=null), k=$("#emCal"), KW=460, KH=300, KL=50, KB=34, x0=.003, y0=.0003;
+  k.setAttribute("viewBox",`0 0 ${KW} ${KH}`);
+  const lg=Math.log10, KX=v=>KL+(KW-KL-16)*(lg(v)-lg(x0))/(-lg(x0)), KY=v=>KH-KB-(KH-KB-10)*(lg(Math.max(v,y0))-lg(y0))/(-lg(y0));
+  [.001,.01,.05,.2,1].forEach(v=>{svgEl("line",{x1:KL,x2:KW-16,y1:KY(v),y2:KY(v),stroke:css("--line")},k); svgEl("text",{x:KL-6,y:KY(v)+4,"text-anchor":"end",class:"ax"},k,v<.01?pct(v,1):pct(v,0));});
+  [.01,.05,.2,.5,1].forEach(v=>svgEl("text",{x:KX(v),y:KH-KB+16,"text-anchor":"middle",class:"ax"},k,pct(v,0)));
+  svgEl("text",{x:(KL+KW)/2,y:KH-4,"text-anchor":"middle",class:"ax"},k,"predicted P(wrong)");
+  svgEl("text",{x:12,y:(KH-KB)/2,"text-anchor":"middle",class:"ax",transform:`rotate(-90 12 ${(KH-KB)/2})`},k,"observed wrong rate");
+  svgEl("line",{x1:KX(x0),y1:KY(x0),x2:KX(1),y2:KY(1),stroke:css("--muted"),"stroke-dasharray":"4 4"},k);
+  svgEl("path",{d:"M"+cal.map(r=>`${KX(r.predicted).toFixed(1)} ${KY(r.observed).toFixed(1)}`).join(" L"),fill:"none",stroke:css("--accent"),"stroke-width":2},k);
+  const nmax=Math.max(...cal.map(r=>r.n));
+  cal.forEach(r=>{const p=svgEl("circle",{cx:KX(r.predicted),cy:KY(r.observed),r:3.5+5*Math.sqrt(r.n/nmax),fill:css("--accent"),stroke:css("--surface"),"stroke-width":2},k);
+    svgEl("title",{},p,`predicted ${r.bin}: mean ${pct(r.predicted,2)}, observed ${pct(r.observed,2)} (${r.wrong} wrong of ${num(r.n)} patients, ${Math.round(r.severe)} severe)`);});
+  svgEl("text",{x:KL+8,y:22,"font-size":11.5,fill:css("--muted")},k,"dot size: patients in the bin");
+
+  // per-group constraint
+  const K=E.constraint; if(!K){$("#emCon").closest(".box").hidden=true;}
+  else{
+    const R=(f,d,p)=>K.rows.find(r=>r.features===f&&r.dimension===d&&r.policy===p);
+    const dims=[...new Set(K.rows.map(r=>r.dimension))], DM={"majority answer":"answer","race":"race","age":"age band","admissions up to index":"admissions"};
+    const base=R("base",dims[0],"critic"), plus=R("+ascvd",dims[0],"critic"), fr=pol("fixed_rule");
+    const frow={coverage:fr.coverage,severe_auto:fr.severe_auto,wrong_auto:Math.round(fr.risk*fr.coverage*A.n),mean_reward:fr.mean_reward};
+    $("#emConIntro").innerHTML=`Can a constraint make the critic equally safe for every group? Each group gets its own Lagrange multiplier λ: the smallest value for which the severe-error rate among automated patients in that group stays at or below ${pct(K.eps,1)} in an inner cross-validation. The critic then automates a patient only if its expected reward, with the severe-error penalty raised by λ, beats handing off. Groupings tried: ${dims.map(d=>DM[d]||d).join(", ")}. Mean of ${K.splits} random train/test splits.`;
+    const pts=[{...frow,n:"Fixed rule",c:"--muted",big:1}, {...base,n:"Critic",c:"--accent2",big:1}];
+    dims.forEach(d=>pts.push({...R("base",d,"per_group"),n:`Critic, limit per ${DM[d]||d}`,c:"--accent2",d}));
+    pts.push({...plus,n:"Critic + ASCVD-code feature",c:"--accent",big:1});
+    dims.forEach(d=>pts.push({...R("+ascvd",d,"per_group"),n:`… + ASCVD, limit per ${DM[d]||d}`,c:"--accent",d,plus:1}));
+    const q=$("#emCon"), QW=900, QH=300, QL=44, QB=34;
+    q.setAttribute("viewBox",`0 0 ${QW} ${QH}`);
+    const cov=pts.map(p=>p.coverage), qx0=Math.floor(Math.min(...cov)*100-.5)/100, qx1=Math.ceil(Math.max(...cov)*100+.3)/100;
+    const qyn=nice(Math.max(...pts.map(p=>p.severe_auto))*1.1,4);
+    const QX=v=>QL+(QW-QL-16)*(v-qx0)/(qx1-qx0), QY=v=>QH-QB-(QH-QB-10)*v/qyn.top;
+    for(let v=0;v<=qyn.top+1e-9;v+=qyn.step){svgEl("line",{x1:QL,x2:QW-16,y1:QY(v),y2:QY(v),stroke:css("--line")},q); svgEl("text",{x:QL-6,y:QY(v)+4,"text-anchor":"end",class:"ax"},q,num(v));}
+    for(let v=Math.ceil(qx0*100);v<=qx1*100+1e-9;v+=1) svgEl("text",{x:QX(v/100),y:QH-QB+16,"text-anchor":"middle",class:"ax"},q,v+"%");
+    svgEl("text",{x:(QL+QW)/2,y:QH-4,"text-anchor":"middle",class:"ax"},q,"share of patients automated");
+    svgEl("text",{x:11,y:(QH-QB)/2,"text-anchor":"middle",class:"ax",transform:`rotate(-90 11 ${(QH-QB)/2})`},q,"severe errors automated");
+    pts.slice().sort((a,b)=>(a.big||0)-(b.big||0)).forEach(p=>{
+      const e=svgEl("circle",p.big?{cx:QX(p.coverage),cy:QY(p.severe_auto),r:7,fill:css(p.c),stroke:css("--surface"),"stroke-width":2}:{cx:QX(p.coverage),cy:QY(p.severe_auto),r:4.5,fill:css("--surface"),stroke:css(p.c),"stroke-width":2},q);
+      svgEl("title",{},e,`${p.n}: ${pct(p.coverage)} automated, ${p.severe_auto.toFixed(1)} severe, ${p.wrong_auto.toFixed(1)} wrong automated`);});
+    svgEl("text",{x:QX(frow.coverage)-10,y:QY(frow.severe_auto)+4,"text-anchor":"end","font-size":11.5,"font-weight":600,fill:css("--muted")},q,"fixed rule");
+    svgEl("text",{x:QX(base.coverage)+10,y:QY(base.severe_auto)-8,"font-size":11.5,"font-weight":600,fill:css("--accent2")},q,"critic");
+    svgEl("text",{x:QX(plus.coverage)-12,y:QY(plus.severe_auto)+4,"text-anchor":"end","font-size":11.5,"font-weight":600,fill:css("--accent")},q,"critic + ASCVD-code feature");
+    dims.forEach(d=>{const p=R("base",d,"per_group"); if(Math.abs(p.coverage-base.coverage)>.003) svgEl("text",{x:QX(p.coverage),y:QY(p.severe_auto)-9,"text-anchor":"middle","font-size":10.5,fill:css("--muted")},q,DM[d]||d);});
+    $("#emConLegend").innerHTML=`<span><i style="background:var(--accent2)"></i>original features</span><span><i style="background:var(--accent)"></i>+ ASCVD-code feature</span><span><i style="background:none;border:2px solid var(--muted);border-radius:50%"></i>with a per-group limit</span>`;
+    $("#emConTbl").innerHTML=`<thead><tr><th>Policy</th><th>Automated</th><th>Wrong auto.</th><th>Severe auto.</th><th>Reward</th></tr></thead><tbody>`+
+      pts.map(p=>`<tr class="${p===pts[1+dims.length+1]?"hl":""}"><td>${esc(p.n)}</td><td>${pct(p.coverage)}</td><td>${(+p.wrong_auto).toFixed(1).replace(/\.0$/,"")}</td><td>${(+p.severe_auto).toFixed(1).replace(/\.0$/,"")}</td><td>${p.mean_reward.toFixed(3)}</td></tr>`).join("")+"</tbody>";
+    const asc=E.causes.find(r=>r.cause==="missed ASCVD code")||{critic_automated_severe:0};
+    $("#emNote").innerHTML=`<b>What the map changed.</b> The critic already sends every missed contraindication code to a clinician. The severe errors it still automated were missed ASCVD codes (${Math.round(asc.critic_automated_severe)} of ${num(Math.round(S.severe))} severe errors): the patient has a coded heart attack or stroke, the agent saw the code and did not use it. No group limit can catch these, because the critic cannot see them either; limits only trade coverage for errors the critic already predicts. One new feature, ASCVD codes the agent saw in the record but did not count, lowers severe automated errors from ${base.severe_auto.toFixed(1)} to ${plus.severe_auto.toFixed(1)} while automating more patients (${pct(base.coverage)} → ${pct(plus.coverage)}). The deployed critic in the results above does not use this feature yet.`;
+  }
+})();
+
+/* result 5: interview error map + constraint study (Demo) */
+(function(){
+  const M=C.errmap; if(!M){$("#convmap").hidden=true; return;}
+  const IVN={free:"Free LLM",ask_all:"Ask every topic",expected:"Expected-value FQI",nobarrier:"Distributional FQI, no barrier",dfqi:"Distributional FQI + barrier",voi:"VOI rule (hand-designed)"};
+  const KN=[["intolerance","hidden side effects","--accent"],["stopped_statin","stopped statin","--accent2"],["outside_labs","outside labs","--wait"],["control","nothing hidden","--muted"]];
+  const order=["free","ask_all","expected","nobarrier","dfqi","voi"].filter(m=>M.kinds.some(r=>r.method===m));
+  const sev=(m,kd)=>{const r=M.kinds.find(x=>x.method===m&&x.kind===kd); return r?r.severe:0;};
+  const nEp=m=>M.kinds.filter(r=>r.method===m).reduce((a,r)=>a+r.n,0);
+  $("#cmIntro").innerHTML=`The same error map, for the interviews in Result 4: which hidden fact led to a severe error, whether the policy had asked about it, and what the critic predicted at the moment the policy stopped. Then a fix tried on a cheaper scripted simulator.`;
+  const s=$("#cmKinds"), W=460, L=176, rh=32, H=order.length*rh+24; s.setAttribute("viewBox",`0 0 ${W} ${H}`);
+  const tot=m=>KN.reduce((a,[kd])=>a+sev(m,kd),0), xn=nice(Math.max(...order.map(tot)),4), X=v=>L+(W-L-84)*v/xn.top;
+  for(let v=0;v<=xn.top+1e-9;v+=xn.step){svgEl("line",{x1:X(v),x2:X(v),y1:0,y2:H-18,stroke:css("--line")},s); svgEl("text",{x:X(v),y:H-4,"text-anchor":"middle",class:"ax"},s,num(v));}
+  order.forEach((m,i)=>{const y=i*rh+4; let x0=0;
+    svgEl("text",{x:0,y:y+16,"font-size":12.5,"font-weight":m==="dfqi"?700:400},s,IVN[m]);
+    KN.forEach(([kd,kn,c])=>{const v=sev(m,kd); if(!v) return; const r=svgEl("rect",{x:X(x0)+(x0?1:0),y:y+4,width:Math.max(X(x0+v)-X(x0)-(x0?1:0),1.5),height:18,fill:css(c)},s);
+      svgEl("title",{},r,`${IVN[m]}: ${v} severe errors with ${kn}`); x0+=v;});
+    svgEl("text",{x:X(x0)+5,y:y+17,class:"ax"},s,`${x0} of ${num(nEp(m))}`);});
+  $("#cmKindsLegend").innerHTML=KN.map(([,n,c])=>`<span><i style="background:var(${c})"></i>${n}</span>`).join("");
+
+  const dk=M.kinds.filter(r=>r.method==="dfqi"), n=dk.reduce((a,r)=>a+r.severe,0), na=dk.reduce((a,r)=>a+r.severe_relevant_not_asked,0);
+  const st=M.stops.find(r=>r.method==="dfqi"&&r.severe), below=Math.round(st.share_below_barrier*st.n);
+  $("#cmWhyIntro").innerHTML=`The learned policy's ${n} severe errors. At the stop, the critic's predicted P(severe) was a median ${pct(st.p_severe_median,1)}: the barrier only blocks risks the model predicts, and here the risk sits in a question that was never asked.`;
+  const w=$("#cmWhy"), WR=[["stopped before asking about the hidden fact",na],["predicted P(severe) of stopping below the 5% barrier",below]], WH=WR.length*58+6;
+  w.setAttribute("viewBox",`0 0 ${W} ${WH}`);
+  WR.forEach(([t,v],i)=>{const y=i*58+4, BW=W-90;
+    svgEl("text",{x:0,y:y+13,"font-size":12.5},w,t);
+    svgEl("rect",{x:0,y:y+22,width:BW,height:20,rx:3,fill:css("--sunk")},w);
+    svgEl("rect",{x:0,y:y+22,width:BW*v/n,height:20,rx:3,fill:css("--bad")},w);
+    svgEl("text",{x:BW+8,y:y+37,"font-size":14,"font-weight":700},w,`${v} of ${n}`);});
+
+  const K=M.constraint; if(!K){$("#cmCon").closest(".box").hidden=true; return;}
+  const CM=[["dfqi","Learned policy (Result 4)"],["dfqi_c1","+ ask side effects first"],["dfqi_c2","+ ask side effects, statin use first"],["dfqi_r100","+ severe penalty 20 → 100"],["dfqi_c2_r100","+ both topics and penalty 100"],["voi","VOI rule (hand-designed)"]];
+  const rhos=[...new Set(K.summary.map(r=>r.rho))].sort((a,b)=>a-b);
+  const sm=(rho,m)=>K.summary.find(r=>r.rho===rho&&r.method===m), pv=(rho,m,met)=>K.paired.find(r=>r.rho===rho&&r.method===m&&r.vs==="dfqi"&&r.metric===met);
+  const ps=p=>p==null?"":`<span class="ci">${p<0.001?"p<0.001":"p="+p.toFixed(p<0.01?3:2)}</span>`;
+  $("#cmConIntro").innerHTML=`Two fixes for stopping too early, trained on the same logged interviews as the policy they change: a hard rule (the policy may not stop until the listed topics were asked, applied in training and at test time), and a heavier penalty for severe errors in the reward. Compared on a scripted patient whose answers are read wrongly with probability ρ, ${K.summary.length/rhos.length} policies × ${rhos.length} noise levels × 30 seeds, held-out patients.`;
+  $("#cmCon").innerHTML=`<thead><tr><th rowspan="2">Policy</th>${rhos.map(r=>`<th colspan="2" style="text-transform:none">ρ = ${r}</th>`).join("")}<th rowspan="2">Questions</th></tr><tr>${rhos.map(()=>"<th>Correct</th><th>Severe</th>").join("")}</tr></thead><tbody>`+
+    CM.filter(([m])=>sm(rhos[0],m)).map(([m,name])=>`<tr class="${m==="dfqi_c2_r100"?"hl":""}"><td>${name}</td>${rhos.map(r=>{const x=sm(r,m); return `<td>${pct(x.accuracy)}${m==="dfqi"?"":ps(pv(r,m,"accuracy")?.p_sign_flip)}</td><td>${pct(x.severe_rate,2)}${m==="dfqi"?"":ps(pv(r,m,"severe_rate")?.p_sign_flip)}</td>`;}).join("")}<td>${sm(rhos[0],m).questions.toFixed(2)}</td></tr>`).join("")+"</tbody>";
+  $("#cmConNote").textContent=`Severe: share of interviews ending in a severe error. Questions: mean per interview at ρ = ${rhos[0]}. p: paired sign-flip test over the 30 seeds against the unconstrained learned policy.`;
+  const a=sm(rhos[0],"dfqi"), b=sm(rhos[0],"dfqi_c2_r100"), hi=rhos[rhos.length-1];
+  $("#cmNote").innerHTML=`Honest reading: without noise, the combined fix raises correct answers from ${pct(a.accuracy)} to ${pct(b.accuracy)} (${pis(pv(rhos[0],"dfqi_c2_r100","accuracy").p_sign_flip)}) and roughly halves severe errors (${pct(a.severe_rate,2)} → ${pct(b.severe_rate,2)}, ${pis(pv(rhos[0],"dfqi_c2_r100","severe_rate").p_sign_flip)}), for ${(b.questions-a.questions).toFixed(1)} more questions. With noisy answers the severe-error gains shrink and mostly lose significance, and at ρ = ${hi} the hard rules cost accuracy. The hand-designed VOI rule is still best. A scripted patient fails differently from an LLM patient; the LLM rerun needs GPU time and has not been done.`;
+})();
+
 /* failure lines computed from the aggregates */
 (function(){
   const cm=A.confusion, i=cm.labels.indexOf("contraindicated"), row=cm.m[i]||[], tot=row.reduce((a,b)=>a+b,0);
   const j=cm.cols.indexOf("insufficient_data"), wrong=tot-row[cm.cols.indexOf("contraindicated")];
   $("#failContra").innerHTML=`<b>Contraindications are the hardest category.</b> ${wrong} of ${tot} contraindicated patients get a wrong final answer, ${row[j]} of them insufficient data instead of contraindicated.`;
   const bp=A.fields.find(f=>f.field==="bp_treated"), sm=A.fields.find(f=>f.field==="smoker");
-  $("#failBp").innerHTML=`<b>Facts the checker does not check.</b> The rule checker only re-derives what it can check mechanically (labs, statin orders, cited codes). Treated blood pressure is wrong for ${pct(bp.error_rate_after)} of patients and smoking status for ${pct(sm.error_rate_after)}; the self-check barely changes either.`;
+  const stg=F.errors?F.errors.stages:[], mat=f=>stg.filter(r=>r.fact.startsWith(f+" ")||r.fact===f).reduce((a,r)=>a+r.after_retry,0);
+  $("#failBp").innerHTML=`<b>Facts the checker does not check.</b> The rule checker only re-derives what it can check mechanically (labs, statin orders, cited codes). Treated blood pressure is wrong for ${pct(bp.error_rate_after)} of patients and smoking status for ${pct(sm.error_rate_after)}; the self-check barely changes either.`+(stg.length?` These errors almost never change the category, though (${mat("bp_treated")} and ${mat("smoker")} runs of ${num(F.errors.summary.runs)}); missed statin-intolerance and ASCVD codes do.`:"");
+  const M=C.errmap; if(M){const dk=M.kinds.filter(r=>r.method==="dfqi"), n=dk.reduce((a,r)=>a+r.severe,0), na=dk.reduce((a,r)=>a+r.severe_relevant_not_asked,0), st=M.stops.find(r=>r.method==="dfqi"&&r.severe);
+    $("#failStop").innerHTML=`<b>A learned policy can stop too early.</b> ${na} of the interview policy's ${n} severe errors stop before the question about the hidden fact; in ${Math.round(st.share_below_barrier*st.n)} the predicted risk of stopping was under the barrier, so the barrier could not block them.`;}
 })();
 
 /* limits + footer */
